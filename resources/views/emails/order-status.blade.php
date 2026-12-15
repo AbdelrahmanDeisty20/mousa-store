@@ -113,13 +113,27 @@
                                         $lineTotal = $qty * $unitPrice;
                                         $productName = $item->product?->name_ar ?: ($item->product?->name_en ?: 'منتج');
                                         $attrs = \App\Service\ProductHelper::getAttributesString($item, 'ar');
+                                        $itemImageSrc = \App\Mail\OrderStatusMail::resolveItemImageSrc($item, $message ?? null);
                                     @endphp
                                     <tr>
                                         <td align="right" style="padding:10px 12px;font-size:13px;color:#111827;border-bottom:1px solid #f3f4f6;">
-                                            <div style="font-weight:600;">{{ $productName }}</div>
-                                            @if($attrs !== '')
-                                                <div style="font-size:11px;color:#6b7280;margin-top:2px;">{{ $attrs }}</div>
-                                            @endif
+                                            <table role="presentation" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">
+                                                <tr>
+                                                    <td valign="middle" style="padding-left:10px;">
+                                                        @if($itemImageSrc)
+                                                            <img src="{{ $itemImageSrc }}" alt="{{ $productName }}" width="54" height="54" style="width:54px;height:54px;object-fit:cover;border-radius:8px;border:1px solid #e5e7eb;display:block;background-color:#f9fafb;">
+                                                        @else
+                                                            <div style="width:54px;height:54px;line-height:54px;text-align:center;border-radius:8px;border:1px solid #e5e7eb;background-color:#f3f4f6;color:#6b7280;font-size:12px;font-weight:700;">MS</div>
+                                                        @endif
+                                                    </td>
+                                                    <td valign="middle">
+                                                        <div style="font-weight:600;color:#111827;line-height:1.45;">{{ $productName }}</div>
+                                                        @if($attrs !== '')
+                                                            <div style="font-size:11px;color:#6b7280;margin-top:2px;">{{ $attrs }}</div>
+                                                        @endif
+                                                    </td>
+                                                </tr>
+                                            </table>
                                         </td>
                                         <td align="center" style="padding:10px 8px;font-size:13px;color:#374151;border-bottom:1px solid #f3f4f6;">{{ $qty }}</td>
                                         <td align="left" style="padding:10px 12px;font-size:13px;font-weight:600;color:#111827;border-bottom:1px solid #f3f4f6;white-space:nowrap;">{{ number_format($lineTotal, 2) }} ج.م</td>

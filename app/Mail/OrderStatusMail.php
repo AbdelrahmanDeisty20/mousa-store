@@ -2,7 +2,9 @@
 
 namespace App\Mail;
 
+use App\Filament\Support\MediaField;
 use App\Models\Order;
+use App\Models\Property;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
@@ -12,6 +14,7 @@ use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 
 class OrderStatusMail extends Mailable implements ShouldQueue
 {
@@ -31,6 +34,35 @@ class OrderStatusMail extends Mailable implements ShouldQueue
         $this->projectName = (is_string($appName) && $appName !== '' && $appName !== 'Laravel')
             ? $appName
             : 'Mousa Store';
+    }
+
+    /**
+     * Resolve an email-safe image source (CID-embedded when stored locally, or public/external URL)
+     * for an ordered product variant.
+     */
+    public static function resolveItemImageSrc(Property $item, mixed $mailMessage = null): ?string
+    {
+        $rawImage = $item->main_image
+            ?: (is_array($item->images) && $item->images !== [] ? $item->images[0] : null);
+
+        if (blank($rawImage) || ! is_string($rawImage)) {
+            return null;
+        }
+
+        if (filter_var($rawImage, FILTER_VALIDATE_URL) || str_starts_with($rawImage, 'data:')) {
+            return $rawImage;
+        }
+
+        $relative = str_contains($rawImage, '/') ? ltrim($rawImage, '/') : "products/{$rawImage}";
+
+        if (Storage::disk('public')->exists($relative)) {
+            $fullPath = Storage::disk('public')->path($relative);
+            if ($mailMessage !== null && method_exists($mailMessage, 'embed') && is_file($fullPath)) {
+                return $mailMessage->embed($fullPath);
+            }
+        }
+
+        return MediaField::resolveUrl($rawImage, 'products');
     }
 
     /**

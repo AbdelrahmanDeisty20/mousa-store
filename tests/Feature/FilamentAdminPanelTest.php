@@ -910,12 +910,14 @@ class FilamentAdminPanelTest extends TestCase
                 && $mail->hasTo('guest.buyer@example.com');
         });
 
-        // 4. Verify rendered HTML templates contain store logo, product details, and status copy
+        // 4. Verify rendered HTML templates contain store logo, product image & details, and status copy
         $processingHtml = (new OrderStatusMail($order->fresh(), 'processing'))->render();
         $this->assertTrue(
             str_contains($processingHtml, 'mainlogo-dark.png') || str_contains($processingHtml, 'data:image/png;base64,')
         );
         $this->assertStringContainsString('alt="Mousa Store"', $processingHtml);
+        $this->assertStringContainsString('alt="تيشيرت تدريب برو"', $processingHtml);
+        $this->assertStringContainsString('tee.jpg', $processingHtml);
         $this->assertStringContainsString('تم بدء تجهيز طلبك للشحن', $processingHtml);
         $this->assertStringContainsString('ORD-MAIL-101', $processingHtml);
         $this->assertStringContainsString('تيشيرت تدريب برو', $processingHtml);
