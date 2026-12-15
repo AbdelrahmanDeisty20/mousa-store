@@ -9,7 +9,6 @@ use App\Models\Order;
 use App\Models\Property;
 use App\Models\Setting;
 use App\Service\FirebaseNotificationService;
-use App\Service\ProductHelper;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
@@ -17,8 +16,8 @@ use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\Textarea;
-use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Infolists\Components\ViewEntry;
 use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
@@ -103,7 +102,8 @@ class OrderResource extends Resource
         return parent::getEloquentQuery()->with([
             'user',
             'governorate',
-            'items.product',
+            'payment',
+            'items.product.brand',
             'items.variantAttributes',
         ]);
     }
@@ -249,80 +249,152 @@ class OrderResource extends Resource
 
     public static function infolist(Schema $schema): Schema
     {
-        return $schema->components([
-            Section::make(__('Order Summary'))
-                ->columns(3)
-                ->schema([
-                    TextEntry::make('order_number')->label(__('Order Number')),
-                    TextEntry::make('status')
-                        ->label(__('Status'))
-                        ->badge()
-                        ->color(fn (string $state): string => match ($state) {
-                            'pending' => 'warning',
-                            'processing' => 'info',
-                            'paid', 'completed' => 'success',
-                            'cancelled' => 'danger',
-                            default => 'gray',
-                        }),
-                    TextEntry::make('created_at')->label(__('Created At'))->dateTime('Y-m-d H:i'),
-                    TextEntry::make('user_name')->label(__('Customer Name')),
-                    TextEntry::make('user_phone')->label(__('Phone')),
-                    TextEntry::make('user_email')
-                        ->label(__('Email'))
-                        ->visible(fn (Order $record): bool => filled($record->user_email)),
-                    TextEntry::make('governorate.name')->label(__('Governorate')),
-                    TextEntry::make('user_address')->label(__('Address'))->columnSpan(2),
-                    TextEntry::make('coupon_code')
-                        ->label(__('Promo Code'))
-                        ->badge()
-                        ->visible(fn (Order $record): bool => filled($record->coupon_code)),
-                    TextEntry::make('discount_amount')
-                        ->label(__('Discount'))
-                        ->money('EGP')
-                        ->visible(fn (Order $record): bool => (float) ($record->discount_amount ?? 0) > 0),
-                    TextEntry::make('tax_amount')
-                        ->label(__('Tax'))
-                        ->money('EGP')
-                        ->visible(fn (Order $record): bool => (float) ($record->tax_amount ?? 0) > 0),
-                    TextEntry::make('shipping_cost')
-                        ->label(__('Shipping Cost'))
-                        ->state(function (Order $record): string {
-                            $cost = $record->shipping_amount ?? Setting::where('governorate_id', $record->governorate_id)->value('shipping') ?? 0;
+        return $schema
+            ->columns(12)
+            ->components([
+                Section::make(__('Order Summary'))
+                    ->icon(Heroicon::OutlinedClipboardDocumentList)
+                    ->columnSpan(['default' => 12, 'lg' => 7])
+                    ->columns(['default' => 1, 'sm' => 2, 'xl' => 3])
+                    ->schema([
+                        TextEntry::make('order_number')
+                            ->label(__('Order Number'))
+                            ->weight('bold')
+                            ->copyable()
+                            ->extraAttributes(['dir' => 'ltr', 'style' => 'width:fit-content'])
+                            ->columnSpan(['default' => 1, 'sm' => 2]),
 
-                            return number_format((float) $cost, 2) . ' ' . __('EGP');
-                        }),
-                    TextEntry::make('total_price')->label(__('Total Price'))->money('EGP'),
-                    TextEntry::make('notice')
-                        ->label(__('Notice'))
-                        ->visible(fn (Order $record): bool => filled($record->notice))
-                        ->columnSpanFull(),
-                ]),
+                        TextEntry::make('status')
+                            ->label(__('Status'))
+                            ->badge()
+                            ->formatStateUsing(fn (string $state): string => __(ucfirst($state)))
+                            ->color(fn (string $state): string => match ($state) {
+                                'pending' => 'warning',
+                                'processing' => 'info',
+                                'paid', 'completed' => 'success',
+                                'cancelled' => 'danger',
+                                default => 'gray',
+                            }),
 
-            Section::make(__('Order Items'))
-                ->schema([
-                    RepeatableEntry::make('items')
-                        ->label('')
-                        ->columns(4)
-                        ->schema([
-                            TextEntry::make('product.name')
-                                ->label(__('Product'))
-                                ->state(function (Property $record): string {
-                                    $name = $record->product?->name ?: $record->product?->name_ar ?: "#{$record->product_id}";
-                                    $attrs = ProductHelper::getAttributesString($record, app()->getLocale());
+                        TextEntry::make('created_at')
+                            ->label(__('Created At'))
+                            ->dateTime('Y-m-d h:i A')
+                            ->extraAttributes(['dir' => 'ltr', 'style' => 'width:fit-content']),
 
-                                    return $attrs !== '' ? "{$name} ({$attrs})" : $name;
-                                }),
-                            TextEntry::make('pivot.quantity')->label(__('Quantity')),
-                            TextEntry::make('pivot.price')->label(__('Unit Price'))->money('EGP'),
-                            TextEntry::make('line_total')
-                                ->label(__('Subtotal'))
-                                ->state(fn (Property $record): string => number_format(
-                                    (float) ($record->pivot->quantity ?? 0) * (float) ($record->pivot->price ?? 0),
-                                    2
-                                ) . ' ' . __('EGP')),
-                        ]),
-                ]),
-        ]);
+                        TextEntry::make('payment_summary')
+                            ->label(__('Payment Method'))
+                            ->state(function (Order $record): string {
+                                if (! $record->payment) {
+                                    return '—';
+                                }
+
+                                $method = __(ucwords(str_replace('_', ' ', (string) $record->payment->method)));
+                                $status = __(ucfirst((string) $record->payment->status));
+
+                                return "{$method} ({$status})";
+                            })
+                            ->badge()
+                            ->color(fn (Order $record): string => match ($record->payment?->status) {
+                                'completed', 'paid' => 'success',
+                                'failed' => 'danger',
+                                default => 'gray',
+                            }),
+
+                        TextEntry::make('coupon_code')
+                            ->label(__('Promo Code'))
+                            ->badge()
+                            ->color('success')
+                            ->visible(fn (Order $record): bool => filled($record->coupon_code)),
+
+                        TextEntry::make('subtotal_display')
+                            ->label(__('Subtotal'))
+                            ->state(function (Order $record): string {
+                                $subtotal = $record->subtotal ?? $record->items->sum(
+                                    fn (Property $item): float => (float) ($item->pivot->quantity ?? 0) * (float) ($item->pivot->price ?? 0)
+                                );
+
+                                return number_format((float) $subtotal, 2) . ' ' . __('EGP');
+                            }),
+
+                        TextEntry::make('discount_display')
+                            ->label(__('Discount'))
+                            ->color('success')
+                            ->state(fn (Order $record): string => '-' . number_format((float) ($record->discount_amount ?? 0), 2) . ' ' . __('EGP'))
+                            ->visible(fn (Order $record): bool => (float) ($record->discount_amount ?? 0) > 0),
+
+                        TextEntry::make('tax_display')
+                            ->label(__('Tax'))
+                            ->state(fn (Order $record): string => number_format((float) ($record->tax_amount ?? 0), 2) . ' ' . __('EGP'))
+                            ->visible(fn (Order $record): bool => (float) ($record->tax_amount ?? 0) > 0),
+
+                        TextEntry::make('shipping_cost')
+                            ->label(__('Shipping Cost'))
+                            ->state(function (Order $record): string {
+                                $cost = $record->shipping_amount ?? Setting::where('governorate_id', $record->governorate_id)->value('shipping') ?? 0;
+
+                                return number_format((float) $cost, 2) . ' ' . __('EGP');
+                            }),
+
+                        TextEntry::make('total_display')
+                            ->label(__('Total Price'))
+                            ->weight('bold')
+                            ->color('primary')
+                            ->state(fn (Order $record): string => number_format((float) $record->total_price, 2) . ' ' . __('EGP')),
+
+                        TextEntry::make('notice')
+                            ->label(__('Notice'))
+                            ->color('danger')
+                            ->visible(fn (Order $record): bool => filled($record->notice))
+                            ->columnSpanFull(),
+                    ]),
+
+                Section::make(__('Customer & Delivery'))
+                    ->icon(Heroicon::OutlinedUserCircle)
+                    ->columnSpan(['default' => 12, 'lg' => 5])
+                    ->columns(2)
+                    ->schema([
+                        TextEntry::make('user_name')
+                            ->label(__('Customer Name'))
+                            ->weight('bold'),
+
+                        TextEntry::make('account_type')
+                            ->label(__('Account Type'))
+                            ->badge()
+                            ->state(fn (Order $record): string => $record->user_id ? __('Registered Customer') : __('Guest'))
+                            ->color(fn (Order $record): string => $record->user_id ? 'success' : 'gray'),
+
+                        TextEntry::make('user_phone')
+                            ->label(__('Phone'))
+                            ->copyable()
+                            ->extraAttributes(['dir' => 'ltr', 'style' => 'width:fit-content']),
+
+                        TextEntry::make('governorate.name')
+                            ->label(__('Governorate'))
+                            ->badge()
+                            ->color('gray'),
+
+                        TextEntry::make('user_email')
+                            ->label(__('Email'))
+                            ->copyable()
+                            ->extraAttributes(['dir' => 'ltr', 'style' => 'width:fit-content'])
+                            ->columnSpanFull()
+                            ->visible(fn (Order $record): bool => filled($record->user_email)),
+
+                        TextEntry::make('user_address')
+                            ->label(__('Address'))
+                            ->columnSpanFull(),
+                    ]),
+
+                Section::make(__('Order Items'))
+                    ->icon(Heroicon::OutlinedShoppingBag)
+                    ->columnSpanFull()
+                    ->schema([
+                        ViewEntry::make('order_items_list')
+                            ->hiddenLabel()
+                            ->view('filament.infolists.order-items')
+                            ->columnSpanFull(),
+                    ]),
+            ]);
     }
 
     public static function table(Table $table): Table

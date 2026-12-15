@@ -8,19 +8,38 @@ use Filament\Support\Icons\Heroicon;
 
 class ProductHelper
 {
-    public static function getAttributesString($property, $lang = 'ar')
+    /**
+     * @return array<string, string>
+     */
+    public static function getAttributesArray($property, string $lang = 'ar'): array
     {
         $property->loadMissing('variantAttributes');
         if ($property->variantAttributes->isEmpty()) {
+            return [];
+        }
+
+        $attributes = [];
+        foreach ($property->variantAttributes as $attr) {
+            $key = $attr->{"key_{$lang}"} ?? $attr->key_en;
+            $value = $attr->{"value_{$lang}"} ?? $attr->value_en;
+            if (filled($key) && filled($value)) {
+                $attributes[(string) $key] = (string) $value;
+            }
+        }
+
+        return $attributes;
+    }
+
+    public static function getAttributesString($property, $lang = 'ar')
+    {
+        $attributes = self::getAttributesArray($property, (string) $lang);
+        if ($attributes === []) {
             return '';
         }
 
-        return $property->variantAttributes->map(function ($attr) use ($lang) {
-            $key = $attr->{"key_{$lang}"} ?? $attr->key_en;
-            $value = $attr->{"value_{$lang}"} ?? $attr->value_en;
-
-            return "{$key}: {$value}";
-        })->implode(', ');
+        return collect($attributes)
+            ->map(fn (string $value, string $key): string => "{$key}: {$value}")
+            ->implode(', ');
     }
 
     public static function checkProductQuantity($property)

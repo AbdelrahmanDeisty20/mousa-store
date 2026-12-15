@@ -1552,5 +1552,18 @@
     "Estimated Delivery Days": "مدة التوصيل المتوقعة (أيام)",
     "Tax Rate (%)": "نسبة الضريبة (%)",
     "Tax": "الضريبة",
-    "Discount": "الخصم"
+    "Discount": "الخصم",
+    "Customer & Delivery": "بيانات العميل والتوصيل",
+    "Account Type": "نوع الحساب",
+    "Registered Customer": "عميل مسجل",
+    "Guest": "زائر",
+    "Items": "المنتجات",
+    "Units": "قطعة",
+    "No items found in this order.": "لا توجد منتجات في هذا الطلب.",
+    "Cash": "الدفع عند الاستلام",
+    "Credit Card": "بطاقة ائتمان",
+    "Vodafone Cash": "فودافون كاش",
+    "Fawry": "فوري",
+    "Valu": "فاليو",
+    "Sympl": "سيمبل"
 }

@@ -818,6 +818,10 @@ class FilamentAdminPanelTest extends TestCase
         $this->get('/admin/coupons')->assertOk();
         $this->get('/admin/coupons/create')->assertOk();
         $this->get('/admin/payment-methods')->assertOk();
-        $this->get("/admin/orders/{$guestOrderId}")->assertOk();
+        $this->get("/admin/orders/{$guestOrderId}")
+            ->assertOk()
+            ->assertSee('Jersey')
+            ->assertSee('jersey.jpg')
+            ->assertSee('MOUSA10');
     }
 }
