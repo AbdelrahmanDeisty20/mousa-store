@@ -8,6 +8,7 @@ use App\Models\Notification as UserNotification;
 use App\Models\Order;
 use App\Models\Property;
 use App\Models\Setting;
+use App\Mail\OrderStatusMail;
 use App\Service\FirebaseNotificationService;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -119,15 +120,12 @@ class OrderResource extends Resource
             ->action(function (Order $record): void {
                 $record->update(['status' => 'processing']);
 
-                if ($record->user_id) {
-                    self::notifyCustomer(
-                        (int) $record->user_id,
-                        $record->id,
-                        'processing',
-                        'تحديث حالة الطلب',
-                        "تم شحن الطلب رقم {$record->order_number} وسيصل إليك قريبًا"
-                    );
-                }
+                self::notifyStatusUpdate(
+                    $record,
+                    'processing',
+                    'تحديث حالة الطلب',
+                    "تم شحن الطلب رقم {$record->order_number} وسيصل إليك قريبًا"
+                );
 
                 FilamentNotification::make()
                     ->title(__('Order moved to processing'))
@@ -147,15 +145,12 @@ class OrderResource extends Resource
             ->action(function (Order $record): void {
                 $record->update(['status' => 'completed']);
 
-                if ($record->user_id) {
-                    self::notifyCustomer(
-                        (int) $record->user_id,
-                        $record->id,
-                        'completed',
-                        'تحديث حالة الطلب',
-                        "تم تأكيد واكتمال الطلب رقم {$record->order_number} بنجاح"
-                    );
-                }
+                self::notifyStatusUpdate(
+                    $record,
+                    'completed',
+                    'تحديث حالة الطلب',
+                    "تم تأكيد واكتمال الطلب رقم {$record->order_number} بنجاح"
+                );
 
                 FilamentNotification::make()
                     ->title(__('Order marked as completed'))
@@ -197,22 +192,28 @@ class OrderResource extends Resource
                     }
                 });
 
-                if ($record->user_id) {
-                    $noticeSuffix = filled($data['notice'] ?? null) ? " ({$data['notice']})" : '';
-                    self::notifyCustomer(
-                        (int) $record->user_id,
-                        $record->id,
-                        'cancelled',
-                        'تحديث حالة الطلب',
-                        "تم إلغاء الطلب رقم {$record->order_number}{$noticeSuffix}"
-                    );
-                }
+                $noticeSuffix = filled($data['notice'] ?? null) ? " ({$data['notice']})" : '';
+                self::notifyStatusUpdate(
+                    $record,
+                    'cancelled',
+                    'تحديث حالة الطلب',
+                    "تم إلغاء الطلب رقم {$record->order_number}{$noticeSuffix}"
+                );
 
                 FilamentNotification::make()
                     ->title(__('Order cancelled successfully'))
                     ->warning()
                     ->send();
             });
+    }
+
+    private static function notifyStatusUpdate(Order $record, string $status, string $title, string $body): void
+    {
+        if ($record->user_id) {
+            self::notifyCustomer((int) $record->user_id, $record->id, $status, $title, $body);
+        }
+
+        OrderStatusMail::dispatchForOrder($record, $status, $record->notice);
     }
 
     private static function notifyCustomer(int $userId, int $orderId, string $status, string $title, string $body): void

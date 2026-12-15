@@ -22,6 +22,7 @@ use App\Filament\Resources\PageResource\Pages\EditPage;
 use App\Filament\Resources\ProductResource;
 use App\Filament\Resources\UserResource;
 use App\Filament\Resources\UserResource\Pages\CreateUser;
+use App\Mail\OrderStatusMail;
 use App\Mail\OtpMail;
 use App\Models\Address;
 use App\Models\AttributeDefinition;
@@ -50,6 +51,7 @@ use Database\Seeders\PageSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -823,5 +825,111 @@ class FilamentAdminPanelTest extends TestCase
             ->assertSee('Jersey')
             ->assertSee('jersey.jpg')
             ->assertSee('MOUSA10');
+    }
+
+    public function test_order_status_emails_are_queued_with_branded_logo_template(): void
+    {
+        $gov = Governorate::firstOrFail();
+        $category = Category::create(['name_ar' => 'ملابس رياضية', 'name_en' => 'Sportswear', 'image' => 'c.jpg', 'sort_order' => 1]);
+        $brand = Brand::create(['name_ar' => 'نايكي', 'name_en' => 'Nike', 'image' => 'b.jpg']);
+        $product = Product::create([
+            'name_ar' => 'تيشيرت تدريب برو',
+            'name_en' => 'Pro Training Tee',
+            'desc_ar' => 'وصف',
+            'desc_en' => 'Desc',
+            'category_id' => $category->id,
+            'brand_id' => $brand->id,
+        ]);
+        $variant = Property::create([
+            'product_id' => $product->id,
+            'price' => 650,
+            'stock' => 10,
+            'main_image' => 'tee.jpg',
+        ]);
+
+        $order = Order::create([
+            'order_number' => 'ORD-MAIL-101',
+            'user_id' => $this->customer->id,
+            'subtotal' => 650,
+            'shipping_amount' => 50,
+            'total_price' => 700,
+            'status' => 'pending',
+            'user_name' => 'Ahmed Customer',
+            'user_phone' => '01022222222',
+            'user_address' => '15 Tahrir St, Cairo',
+            'governorate_id' => $gov->id,
+        ]);
+        $order->items()->attach($variant->id, ['quantity' => 1, 'price' => 650]);
+
+        $guestOrder = Order::create([
+            'order_number' => 'ORD-MAIL-GUEST',
+            'user_id' => null,
+            'user_email' => 'guest.buyer@example.com',
+            'subtotal' => 650,
+            'shipping_amount' => 50,
+            'total_price' => 700,
+            'status' => 'pending',
+            'user_name' => 'Guest Buyer',
+            'user_phone' => '01099999999',
+            'user_address' => '20 Maadi St',
+            'governorate_id' => $gov->id,
+        ]);
+        $guestOrder->items()->attach($variant->id, ['quantity' => 1, 'price' => 650]);
+
+        Mail::fake();
+        $this->actingAs($this->admin);
+
+        // 1. Processing triggers queued email for registered customer
+        Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])
+            ->callAction('process');
+
+        Mail::assertQueued(OrderStatusMail::class, function (OrderStatusMail $mail) use ($order): bool {
+            return $mail->order->id === $order->id
+                && $mail->status === 'processing'
+                && $mail->hasTo($this->customer->email);
+        });
+
+        // 2. Completion (accepted & completed) triggers queued email for registered customer
+        Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])
+            ->callAction('complete');
+
+        Mail::assertQueued(OrderStatusMail::class, function (OrderStatusMail $mail) use ($order): bool {
+            return $mail->order->id === $order->id
+                && $mail->status === 'completed'
+                && $mail->hasTo($this->customer->email);
+        });
+
+        // 3. Cancellation on guest order sends queued email with notice
+        Livewire::test(ViewOrder::class, ['record' => $guestOrder->getRouteKey()])
+            ->callAction('cancel', data: ['notice' => 'نفد المقاس المطلوب حالياً']);
+
+        Mail::assertQueued(OrderStatusMail::class, function (OrderStatusMail $mail) use ($guestOrder): bool {
+            return $mail->order->id === $guestOrder->id
+                && $mail->status === 'cancelled'
+                && $mail->notice === 'نفد المقاس المطلوب حالياً'
+                && $mail->hasTo('guest.buyer@example.com');
+        });
+
+        // 4. Verify rendered HTML templates contain store logo, product details, and status copy
+        $processingHtml = (new OrderStatusMail($order->fresh(), 'processing'))->render();
+        $this->assertTrue(
+            str_contains($processingHtml, 'mainlogo-dark.png') || str_contains($processingHtml, 'data:image/png;base64,')
+        );
+        $this->assertStringContainsString('alt="Mousa Store"', $processingHtml);
+        $this->assertStringContainsString('تم بدء تجهيز طلبك للشحن', $processingHtml);
+        $this->assertStringContainsString('ORD-MAIL-101', $processingHtml);
+        $this->assertStringContainsString('تيشيرت تدريب برو', $processingHtml);
+
+        $completedHtml = (new OrderStatusMail($order->fresh(), 'completed'))->render();
+        $this->assertStringContainsString('تم قبول وتأكيد طلبك بنجاح', $completedHtml);
+
+        $cancelledHtml = (new OrderStatusMail($guestOrder->fresh(), 'cancelled', 'نفد المقاس المطلوب حالياً'))->render();
+        $this->assertStringContainsString('تم إلغاء طلبك', $cancelledHtml);
+        $this->assertStringContainsString('نفد المقاس المطلوب حالياً', $cancelledHtml);
+
+        // 5. Verify MIME build with CID embedded logo works through actual mailer (no Mail::fake)
+        Mail::swap(app('mail.manager'));
+        config(['mail.default' => 'array']);
+        Mail::to('guest.buyer@example.com')->send(new OrderStatusMail($guestOrder->fresh(), 'completed'));
     }
 }

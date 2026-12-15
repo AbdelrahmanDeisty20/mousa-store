@@ -5,6 +5,7 @@ namespace App\Http\Controllers\API;
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
 use App\Events\PaymentStatusEvent;
+use App\Mail\OrderStatusMail;
 use App\Models\{Order, Payment, PaymentMethod};
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -136,6 +137,10 @@ class PaymentController extends Controller
             }
         });
 
+        if ($payment->status === 'failed' && $payment->order) {
+            OrderStatusMail::dispatchForOrder($payment->order->fresh(), 'cancelled');
+        }
+
         return response()->json(['message' => 'ok']);
     }
 
@@ -167,6 +172,10 @@ class PaymentController extends Controller
                 $payment->order->update(['status' => 'cancelled']);
             }
         });
+
+        if ($payment->status === 'failed' && $payment->order) {
+            OrderStatusMail::dispatchForOrder($payment->order->fresh(), 'cancelled');
+        }
 
         return response()->json(['message' => 'ok']);
     }
