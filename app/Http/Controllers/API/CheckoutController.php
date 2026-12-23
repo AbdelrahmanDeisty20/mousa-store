@@ -5,21 +5,32 @@ namespace App\Http\Controllers\API;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\API\CheckoutRequest;
 use App\Models\{Coupon, Order, Property};
+use App\Service\CartIdentityResolver;
 use App\Service\CheckoutPricingService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class CheckoutController extends Controller
 {
-    public function checkout(CheckoutRequest $request, CheckoutPricingService $pricing)
-    {
+    public function checkout(
+        CheckoutRequest $request,
+        CheckoutPricingService $pricing,
+        CartIdentityResolver $identityResolver,
+    ) {
         $data = $request->validated();
-        $user = $request->user() ?? auth('sanctum')->user();
+        $identity = $identityResolver->resolve($request);
+        $user = $identity['user'];
+        $guestToken = $identity['guest_token'];
+
+        if ($user) {
+            $identityResolver->findActiveCart($request);
+        }
 
         $resolved = $pricing->resolveItemsAndSubtotal(
             $user?->id,
             $data['items'] ?? null,
-            validateStock: true
+            validateStock: true,
+            guestToken: $guestToken,
         );
 
         if ($resolved['error'] !== null) {
@@ -87,6 +98,7 @@ class CheckoutController extends Controller
             $order = Order::create([
                 'order_number' => 'ORD-' . now()->format('YmdHis') . '-' . strtoupper(Str::random(4)),
                 'user_id' => $user?->id,
+                'guest_token' => $user ? null : $guestToken,
                 'user_name' => $data['user_name'],
                 'user_phone' => $data['user_phone'],
                 'user_email' => $data['email'] ?? $data['user_email'] ?? $user?->email,
@@ -118,6 +130,12 @@ class CheckoutController extends Controller
                 DB::table('cart_items')
                     ->where('cart_id', $cart->id)
                     ->delete();
+
+                if ($cart->user_id === null) {
+                    $cart->delete();
+                } else {
+                    $cart->update(['total' => 0]);
+                }
             }
 
             DB::commit();

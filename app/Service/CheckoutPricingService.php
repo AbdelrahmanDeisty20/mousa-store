@@ -74,14 +74,18 @@ class CheckoutPricingService
     }
 
     /**
-     * Resolve line items and subtotal either from a raw items payload (guest checkout / coupon preview)
-     * or from an authenticated user's active DB cart.
+     * Resolve line items and subtotal either from a raw items payload (guest checkout / coupon preview),
+     * from an authenticated user's active DB cart, or from a guest's active DB cart.
      *
      * @param  array<int, array<string, mixed>>|null  $rawItems
      * @return array{items: array<int, array{id: int, quantity: int, price: float}>, subtotal: float, cart: ?Cart, error: ?string}
      */
-    public function resolveItemsAndSubtotal(?int $userId = null, ?array $rawItems = null, bool $validateStock = true): array
-    {
+    public function resolveItemsAndSubtotal(
+        ?int $userId = null,
+        ?array $rawItems = null,
+        bool $validateStock = true,
+        ?string $guestToken = null,
+    ): array {
         if (is_array($rawItems) && $rawItems !== []) {
             $normalized = collect($rawItems)
                 ->map(fn (array $row): array => [
@@ -132,16 +136,19 @@ class CheckoutPricingService
             ];
         }
 
-        if (! $userId) {
+        if (! $userId && ! $guestToken) {
             return ['items' => [], 'subtotal' => 0.0, 'cart' => null, 'error' => 'Cart is empty'];
         }
 
-        $cart = Cart::with(['items' => function ($q): void {
+        $cartQuery = Cart::with(['items' => function ($q): void {
             $q->withTrashed()->with(['offers', 'product', 'variantAttributes']);
-        }])
-            ->where('user_id', $userId)
-            ->where('status', 'active')
-            ->first();
+        }])->where('status', 'active');
+
+        $userId
+            ? $cartQuery->where('user_id', $userId)
+            : $cartQuery->whereNull('user_id')->where('guest_token', $guestToken);
+
+        $cart = $cartQuery->first();
 
         if (! $cart || $cart->items->isEmpty()) {
             return ['items' => [], 'subtotal' => 0.0, 'cart' => $cart, 'error' => 'Cart is empty'];

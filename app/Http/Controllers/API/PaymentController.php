@@ -7,20 +7,27 @@ use App\Http\Controllers\Controller;
 use App\Events\PaymentStatusEvent;
 use App\Mail\OrderStatusMail;
 use App\Models\{Order, Payment, PaymentMethod};
+use App\Service\CartIdentityResolver;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class PaymentController extends Controller
 {
-    public function createPayment(Request $request, $orderId)
+    public function createPayment(Request $request, $orderId, CartIdentityResolver $identityResolver)
     {
-        $user = $request->user() ?? auth('sanctum')->user();
+        $identity = $identityResolver->resolve($request);
+        $user = $identity['user'];
+        $guestToken = $identity['guest_token'];
 
         $orderQuery = Order::where('id', $orderId);
-        $user
-            ? $orderQuery->where('user_id', $user->id)
-            : $orderQuery->whereNull('user_id');
+        if ($user) {
+            $orderQuery->where('user_id', $user->id);
+        } else {
+            $orderQuery->whereNull('user_id')->where(function ($q) use ($guestToken): void {
+                $q->where('guest_token', $guestToken)->orWhereNull('guest_token');
+            });
+        }
 
         $order = $orderQuery->firstOrFail();
 

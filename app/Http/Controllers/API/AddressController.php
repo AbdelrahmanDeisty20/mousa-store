@@ -6,20 +6,28 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\API\{AddressRequest, AddressUpdateRequest};
 use App\Models\Address;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Auth;
 
 class AddressController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $user = Auth::user();
+        $user = $request->user('sanctum') ?? auth('sanctum')->user();
+
+        if (! $user) {
+            return response()->json([
+                'message' => __('recived address successfully'),
+                'data' => new LengthAwarePaginator([], 0, 10),
+            ]);
+        }
+
         $addresses = Address::where('user_id', $user->id)->paginate(10);
 
         return response()->json([
             'message' => __('recived address successfully'),
             'data' => $addresses,
         ]);
-        
     }
 
     public function store(AddressRequest $request)

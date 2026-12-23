@@ -4,29 +4,37 @@ namespace App\Http\Controllers\API;
 
 use App\Http\Controllers\Controller;
 use App\Models\Coupon;
+use App\Service\CartIdentityResolver;
 use App\Service\CheckoutPricingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class CouponController extends Controller
 {
-    public function apply(Request $request, CheckoutPricingService $pricing): JsonResponse
-    {
+    public function apply(
+        Request $request,
+        CheckoutPricingService $pricing,
+        CartIdentityResolver $identityResolver,
+    ): JsonResponse {
         $validated = $request->validate([
             'code' => ['required', 'string', 'max:50'],
             'subtotal' => ['nullable', 'numeric', 'min:0'],
             'items' => ['nullable', 'array'],
         ]);
 
-        $user = $request->user() ?? auth('sanctum')->user();
+        $identity = $identityResolver->resolve($request);
+        if ($identity['user']) {
+            $identityResolver->findActiveCart($request);
+        }
 
         if ($request->filled('subtotal')) {
             $subtotal = (float) $validated['subtotal'];
         } else {
             $resolved = $pricing->resolveItemsAndSubtotal(
-                $user?->id,
+                $identity['user']?->id,
                 $validated['items'] ?? null,
-                validateStock: false
+                validateStock: false,
+                guestToken: $identity['guest_token'],
             );
             $subtotal = $resolved['subtotal'];
         }

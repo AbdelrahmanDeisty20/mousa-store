@@ -5,57 +5,60 @@ namespace App\Http\Controllers\API;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\API\createRequest;
 use App\Models\{Cart, Offer, Product, Property};
+use App\Service\CartIdentityResolver;
 use App\Service\CheckoutPricingService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
-use Illuminate\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Facades\{Auth, DB};
+use Illuminate\Support\Facades\DB;
 
 class CartController extends Controller
 {
-    // عرض السلة النشطة للمستخدم
+    public function __construct(
+        private readonly CartIdentityResolver $identityResolver,
+    ) {}
+
+    // عرض السلة النشطة للمستخدم أو الزائر
     public function index(Request $request, CheckoutPricingService $pricing)
     {
-        $user = Auth::user();
+        $identity = $this->identityResolver->resolve($request);
+        $user = $identity['user'];
         $now = now();
         $locale = app()->getLocale();
 
-        $cart = Cart::with(['items' => function ($query) use ($now) {
-            $query
-                ->withTrashed()
-                ->with([
-                    'product',  // علاقة المنتج
-                    'variantAttributes',
-                    'offers' => function ($q) use ($now) {
-                        $q
-                            ->whereNotNull('discount_price')
-                            ->where('discount_price', '>', 0)
-                            ->where('start', '<=', $now)
-                            ->where('end', '>=', $now);
-                    }
-                ]);
-        }])
-            ->where('user_id', $user->id)
-            ->where('status', 'active')
-            ->first();
+        $cart = $this->identityResolver->findActiveCart($request, [
+            'items' => function ($query) use ($now) {
+                $query
+                    ->withTrashed()
+                    ->with([
+                        'product',  // علاقة المنتج
+                        'variantAttributes',
+                        'offers' => function ($q) use ($now) {
+                            $q
+                                ->whereNotNull('discount_price')
+                                ->where('discount_price', '>', 0)
+                                ->where('start', '<=', $now)
+                                ->where('end', '>=', $now);
+                        }
+                    ]);
+            },
+        ]);
 
         // تنظيف السلة تلقائياً: حذف المنتجات التي تم حذفها (Soft Delete) نهائياً من السلة عند التحديث
         if ($cart && $cart->items->isNotEmpty()) {
-            $trashedItems = $cart->items->filter(fn($item) => $item->trashed());
+            $trashedItems = $cart->items->filter(fn ($item) => $item->trashed());
 
             if ($trashedItems->isNotEmpty()) {
                 $cart->items()->detach($trashedItems->pluck('id'));
-                // تحديث القائمة في الذاكرة لتجاهل العناصر المحذوفة حتى لا تظهر في الاستجابة الحالية
                 $cart->setRelation('items', $cart->items->diff($trashedItems));
             }
         }
 
         $setting = $pricing->resolveSetting(
             $request->filled('governorate_id') ? (int) $request->input('governorate_id') : null,
-            $user->id
+            $user?->id
         );
 
-        if (!$cart || $cart->items->isEmpty()) {
+        if (! $cart || $cart->items->isEmpty()) {
             $emptyTax = $pricing->calculateTax(0.0, $setting);
 
             return response()->json([
@@ -100,8 +103,8 @@ class CartController extends Controller
             return [
                 'id' => $item->id,  // Property ID
                 'product_id' => $item->product_id,
-                'name' => $locale === 'ar' ? $item->product->name_ar : $item->product->name_en,
-                'desc' => $locale === 'ar' ? $item->product->desc_ar : $item->product->desc_en,
+                'name' => $locale === 'ar' ? ($item->product?->name_ar ?? $item->product?->name_en) : ($item->product?->name_en ?? $item->product?->name_ar),
+                'desc' => $locale === 'ar' ? ($item->product?->desc_ar ?? $item->product?->desc_en) : ($item->product?->desc_en ?? $item->product?->desc_ar),
                 'stock' => (int) ($stocks[$item->id] ?? 0),
                 'quantity' => $item->pivot->quantity,
                 'line_total' => $unitPriceWithOffer * $item->pivot->quantity,
@@ -111,7 +114,7 @@ class CartController extends Controller
                 'offers' => $item->offers->map(function ($o) {
                     return [
                         'id' => $o->id,
-                        'disscount_price' => $o->disscount_price
+                        'disscount_price' => $o->discount_price ?? $o->disscount_price,
                     ];
                 }),
             ];
@@ -140,11 +143,10 @@ class CartController extends Controller
         ]);
     }
 
-    // إضافة أو تحديث منتج في السلة
+    // إضافة أو تحديث منتج في السلة (يدعم الزوار والمستخدمين)
     public function store(createRequest $request)
     {
         $data = $request->validated();
-        $user = Auth::user();
 
         $property = Property::findOrFail($data['property_id']);
 
@@ -173,12 +175,10 @@ class CartController extends Controller
         }
 
         $lineTotal = $unitPrice * $data['quantity'];
+        $insufficientStock = false;
 
-        DB::transaction(function () use ($user, $property, $data, $unitPrice, $lineTotal) {
-            $cart = Cart::firstOrCreate(
-                ['user_id' => $user->id, 'status' => 'active'],
-                ['total' => 0]
-            );
+        DB::transaction(function () use ($request, $property, $data, $unitPrice, $lineTotal, $totalStock, &$insufficientStock) {
+            $cart = $this->identityResolver->firstOrCreateActiveCart($request);
 
             $existing = $cart
                 ->items()
@@ -187,6 +187,12 @@ class CartController extends Controller
 
             if ($existing) {
                 $newQty = $existing->pivot->quantity + $data['quantity'];
+                if ($totalStock < $newQty) {
+                    $insufficientStock = true;
+
+                    return;
+                }
+
                 $cart->items()->updateExistingPivot($property->id, [
                     'quantity' => $newQty,
                     'unit_price' => $unitPrice,
@@ -201,9 +207,16 @@ class CartController extends Controller
             }
 
             $cart->load('items');
-            $cart->total = $cart->items->sum(fn($i) => $i->pivot->line_total);
+            $cart->total = $cart->items->sum(fn ($i) => $i->pivot->line_total);
             $cart->save();
         });
+
+        if ($insufficientStock) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Not enough stock',
+            ], 200);
+        }
 
         return response()->json([
             'success' => true,
@@ -212,20 +225,22 @@ class CartController extends Controller
     }
 
     // تحديث كمية المنتج
-
     public function update(Request $request, $propertyId)
     {
         $data = $request->validate([
-            'quantity' => 'required|integer|min:1'
+            'quantity' => 'required|integer|min:1',
         ]);
 
-        $user = Auth::user();
+        $cart = $this->identityResolver->findActiveCart($request);
 
-        DB::transaction(function () use ($user, $propertyId, $data) {
-            $cart = Cart::where('user_id', $user->id)
-                ->where('status', 'active')
-                ->firstOrFail();
+        if (! $cart) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cart not found',
+            ], 404);
+        }
 
+        DB::transaction(function () use ($cart, $propertyId, $data) {
             // ===== property / variant =====
             $property = Property::withTrashed()->with('product')->findOrFail($propertyId);
 
@@ -235,7 +250,7 @@ class CartController extends Controller
                 ->where('properties.id', $propertyId)
                 ->first();
 
-            if (!$cartItem) {
+            if (! $cartItem) {
                 abort(404, 'Item not in cart');
             }
 
@@ -273,7 +288,7 @@ class CartController extends Controller
 
             // تحديث إجمالي السلة
             $cart->load('items');
-            $cart->total = $cart->items->sum(fn($i) => $i->pivot->line_total);
+            $cart->total = $cart->items->sum(fn ($i) => $i->pivot->line_total);
             $cart->save();
         });
 
@@ -284,21 +299,24 @@ class CartController extends Controller
     }
 
     // حذف منتج من السلة
-    public function destroy($propertyId)
+    public function destroy(Request $request, $propertyId)
     {
-        $user = Auth::user();
+        $cart = $this->identityResolver->findActiveCart($request);
 
-        $cart = Cart::where('user_id', $user->id)
-            ->where('status', 'active')
-            ->firstOrFail();
+        if (! $cart) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Item not found in cart',
+            ]);
+        }
 
         $cartItem = $cart
             ->items()
-            ->withTrashed()  // Check trashed items too
+            ->withTrashed()
             ->where('properties.id', $propertyId)
             ->first();
 
-        if (!$cartItem) {
+        if (! $cartItem) {
             return response()->json([
                 'success' => true,
                 'message' => 'Item not found in cart',
@@ -312,7 +330,7 @@ class CartController extends Controller
 
         // تحديث إجمالي السلة
         $cart->load('items');
-        $cart->total = $cart->items->sum(fn($i) => $i->pivot->line_total);
+        $cart->total = $cart->items->sum(fn ($i) => $i->pivot->line_total);
         $cart->save();
 
         return response()->json([

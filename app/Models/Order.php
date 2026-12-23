@@ -12,6 +12,7 @@ class Order extends Model
     protected $fillable = [
         'order_number',
         'user_id',
+        'guest_token',
         'total_price',
         'subtotal',
         'coupon_id',
@@ -36,6 +37,10 @@ class Order extends Model
         'shipping_amount' => 'float',
         'total_price' => 'float',
         'marketing_opt_in' => 'boolean',
+    ];
+
+    protected $hidden = [
+        'guest_token',
     ];
 
     public function coupon()

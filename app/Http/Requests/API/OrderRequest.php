@@ -22,15 +22,20 @@ class OrderRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'order_id' => ['required', 'exists:orders,id'],
+            'order_id' => ['required_without:order_number', 'nullable', 'integer', 'exists:orders,id'],
+            'order_number' => ['required_without:order_id', 'nullable', 'string', 'exists:orders,order_number'],
+            'phone' => ['nullable', 'string', 'max:50'],
+            'user_phone' => ['nullable', 'string', 'max:50'],
+            'email' => ['nullable', 'email', 'max:255'],
         ];
     }
 
     public function messages(): array
     {
         return [
-            'order_id.required' => 'Order id is required',
+            'order_id.required_without' => 'Order id is required',
             'order_id.exists'   => 'Order not found',
+            'order_number.exists' => 'Order not found',
         ];
     }
 }

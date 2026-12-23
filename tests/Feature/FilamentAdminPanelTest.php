@@ -934,4 +934,163 @@ class FilamentAdminPanelTest extends TestCase
         config(['mail.default' => 'array']);
         Mail::to('guest.buyer@example.com')->send(new OrderStatusMail($guestOrder->fresh(), 'completed'));
     }
+
+    public function test_guest_can_manage_cart_apply_coupon_checkout_pay_and_view_orders_without_auth(): void
+    {
+        $gov = Governorate::firstOrFail();
+        Setting::updateOrCreate(
+            ['governorate_id' => $gov->id],
+            ['shipping' => 50, 'estimated_days' => '2-4', 'tax' => 10]
+        );
+
+        $category = Category::create(['name_ar' => 'إكسسوارات', 'name_en' => 'Accessories', 'image' => 'c.jpg', 'sort_order' => 1]);
+        $brand = Brand::create(['name_ar' => 'أديداس', 'name_en' => 'Adidas', 'image' => 'b.jpg']);
+        $product = Product::create([
+            'name_ar' => 'حقيبة ظهر',
+            'name_en' => 'Backpack',
+            'desc_ar' => 'وصف',
+            'desc_en' => 'Desc',
+            'category_id' => $category->id,
+            'brand_id' => $brand->id,
+        ]);
+        $variant = Property::create([
+            'product_id' => $product->id,
+            'price' => 500,
+            'stock' => 20,
+            'main_image' => 'bag.jpg',
+        ]);
+
+        \App\Models\Coupon::create([
+            'code' => 'GUEST10',
+            'discount_type' => 'percent',
+            'discount_value' => 10,
+            'is_active' => true,
+        ]);
+
+        $this->app['auth']->forgetGuards();
+
+        // 1. Guest adds item to cart with explicit X-Guest-Token header (hidden from responses)
+        $this->withHeaders(['X-Guest-Token' => 'guest-browser-1'])
+            ->postJson('/api/v1/carts', [
+                'property_id' => $variant->id,
+                'quantity' => 1,
+            ])->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonMissingPath('guest_token')
+            ->assertHeaderMissing('X-Guest-Token');
+
+        // Separate guest sees empty cart
+        $this->withHeaders(['X-Guest-Token' => 'guest-browser-2'])
+            ->getJson('/api/v1/carts')
+            ->assertOk()
+            ->assertJsonPath('data', []);
+
+        // 2. First guest updates quantity, views cart, applies coupon from guest DB cart, and mounts /address cleanly
+        $this->withHeaders(['X-Guest-Token' => 'guest-browser-1'])
+            ->putJson("/api/v1/carts/{$variant->id}", ['quantity' => 2])
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        $cartRes = $this->withHeaders(['X-Guest-Token' => 'guest-browser-1'])
+            ->getJson('/api/v1/carts')
+            ->assertOk()
+            ->assertJsonPath('cart.subtotal', 1000)
+            ->assertJsonPath('tax_amount', 100)
+            ->assertJsonMissingPath('guest_token')
+            ->assertJsonMissingPath('cart.guest_token');
+
+        $guestCartId = $cartRes->json('cart.id');
+
+        $this->withHeaders(['X-Guest-Token' => 'guest-browser-1'])
+            ->postJson('/api/v1/coupons/apply', ['code' => 'GUEST10'])
+            ->assertOk()
+            ->assertJsonPath('data.discount_amount', 100)
+            ->assertJsonPath('data.final_total', 900);
+
+        $this->getJson('/api/v1/address?page=1')
+            ->assertOk()
+            ->assertJsonPath('data.data', []);
+
+        // 3. Guest places order using their DB cart (without passing items[])
+        $checkout = $this->withHeaders(['X-Guest-Token' => 'guest-browser-1'])
+            ->postJson('/api/v1/checkouts', [
+                'user_name' => 'Guest Cart Buyer',
+                'user_phone' => '01012345678',
+                'email' => 'guest.cart@example.com',
+                'user_address' => '10 Corniche El Nil, Cairo',
+                'governorate_id' => $gov->id,
+                'coupon_code' => 'GUEST10',
+            ])->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonMissingPath('guest_token')
+            ->assertJsonMissingPath('order.guest_token')
+            ->assertHeaderMissing('X-Guest-Token')
+            ->assertJsonPath('order.total_price', 1040);
+
+        $guestOrderId = $checkout->json('order.id');
+        $guestOrderNumber = $checkout->json('order.order_number');
+
+        // Guest DB cart row is completely deleted after checkout
+        $this->assertDatabaseMissing('carts', ['id' => $guestCartId]);
+
+        $this->withHeaders(['X-Guest-Token' => 'guest-browser-1'])
+            ->getJson('/api/v1/carts')
+            ->assertOk()
+            ->assertJsonPath('data', []);
+
+        // 4. First guest lists and views own order; second guest cannot access it
+        $this->withHeaders(['X-Guest-Token' => 'guest-browser-1'])
+            ->getJson('/api/v1/orders')
+            ->assertOk()
+            ->assertJsonFragment(['order_number' => $guestOrderNumber]);
+
+        $this->withHeaders(['X-Guest-Token' => 'guest-browser-1'])
+            ->getJson("/api/v1/order?order_id={$guestOrderId}")
+            ->assertOk()
+            ->assertJsonPath('data.order.order_number', $guestOrderNumber);
+
+        $this->withHeaders(['X-Guest-Token' => 'guest-browser-2'])
+            ->getJson("/api/v1/order?order_id={$guestOrderId}")
+            ->assertOk()
+            ->assertJsonPath('message', 'there is no order with this id');
+
+        // 5. Fallback guest (no X-Guest-Token header) still keeps cart -> checkout -> orders -> payment continuity
+        $this->withHeaders([])
+            ->postJson('/api/v1/add-product', [
+                'property_id' => $variant->id,
+                'quantity' => 1,
+            ])->assertOk()
+            ->assertJsonPath('success', true);
+
+        $this->getJson('/api/v1/carts')
+            ->assertOk()
+            ->assertJsonPath('cart.subtotal', 500);
+
+        $fallbackCheckout = $this->postJson('/api/v1/checkouts', [
+            'user_name' => 'No Header Guest',
+            'user_phone' => '01087654321',
+            'user_address' => '55 Mohandeseen St, Giza',
+            'governorate_id' => $gov->id,
+        ])->assertOk()
+            ->assertJsonPath('success', true);
+
+        $fallbackOrderId = $fallbackCheckout->json('order.id');
+        $this->postJson("/api/v1/orders/{$fallbackOrderId}/pay", ['method' => 'cash'])
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        // 6. Guest cart merges into authenticated user's cart on next access
+        $this->withHeaders(['X-Guest-Token' => 'guest-merge-token'])
+            ->postJson('/api/v1/carts', [
+                'property_id' => $variant->id,
+                'quantity' => 2,
+            ])->assertOk();
+
+        Sanctum::actingAs($this->customer);
+        $this->withHeaders(['X-Guest-Token' => 'guest-merge-token'])
+            ->getJson('/api/v1/carts')
+            ->assertOk()
+            ->assertJsonPath('cart.user_id', $this->customer->id)
+            ->assertJsonPath('cart.subtotal', 1000);
+    }
 }

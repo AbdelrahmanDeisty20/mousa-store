@@ -10,8 +10,13 @@ class Cart extends Model
     use HasFactory;
     protected $fillable = [
         "user_id",
+        "guest_token",
         "status",
         "total",
+    ];
+
+    protected $hidden = [
+        'guest_token',
     ];
     public function user()
     {

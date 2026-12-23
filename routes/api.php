@@ -53,6 +53,11 @@ Route::group(['prefix' => 'v1', 'middleware' => ['lang']], function () {
     Route::post('coupons/apply', [CouponController::class, 'apply']);
     Route::post('checkouts', [CheckoutController::class, 'checkout']);
     Route::post('orders/{order}/pay', [PaymentController::class, 'createPayment']);
+    Route::apiResource('carts', CartController::class)->only(['index', 'store', 'update', 'destroy']);
+    Route::post('add-product', [CartController::class, 'store']);
+    Route::get('orders', [OrderController::class, 'index']);
+    Route::get('order', [OrderController::class, 'show']);
+    Route::get('address', [AddressController::class, 'index']);
     // routes/api.php
     Route::post('fcm-token', [HomeController::class, 'saveFcmToken']);
 
@@ -77,9 +82,7 @@ Route::group(['prefix' => 'v1', 'middleware' => ['lang']], function () {
         Route::post('fcm-token-user', [HomeController::class, 'saveFcmToken']);
 
         Route::post('update-profile', [AuthController::class, 'updateProfile']);
-        Route::apiResource('carts', CartController::class);
         Route::get('favorites', [ProductController::class, 'favorites']);
-        Route::post('add-product', [CartController::class, 'create']);
         // Route::post('reviews', [ReviewController::class, 'index']);
         Route::post('reviews/create', [ReviewController::class, 'store']);
         Route::get('my-reviews', [ReviewController::class, 'myReviews']);
@@ -89,9 +92,6 @@ Route::group(['prefix' => 'v1', 'middleware' => ['lang']], function () {
         Route::delete('review/delete/{id}', [ReviewController::class, 'destroy']);
         Route::post('addFavorite', [ProductController::class, 'addFavorite']);
         Route::post('removeFavorite', [ProductController::class, 'removeFavorite']);
-        Route::get('orders', [OrderController::class, 'index']);
-        Route::get('order', [OrderController::class, 'show']);
-        Route::get('address', [AddressController::class, 'index']);
         Route::post('address/create', [AddressController::class, 'store']);
         Route::put('address/update', [AddressController::class, 'update']);
         Route::delete('address/delete/{id}', [AddressController::class, 'destroy']);
