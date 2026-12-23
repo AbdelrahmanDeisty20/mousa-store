@@ -5,6 +5,7 @@ namespace App\Http\Controllers\API;
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
 use App\Events\PaymentStatusEvent;
+use App\Mail\OrderConfirmationMail;
 use App\Mail\OrderStatusMail;
 use App\Models\{Order, Payment, PaymentMethod};
 use App\Service\CartIdentityResolver;
@@ -88,6 +89,13 @@ class PaymentController extends Controller
                 'instruction' => $paymentMethod?->description ?: __('Complete payment using the provided reference or checkout link.'),
             ];
             $payment->update(['response' => json_encode($providerResponse)]);
+        }
+
+        if ($referenceCode !== null && $order->created_at && $order->created_at->diffInSeconds(now()) >= 5) {
+            OrderConfirmationMail::dispatchForOrder(
+                order: $order->fresh(),
+                locale: OrderConfirmationMail::resolveRequestLocale($request),
+            );
         }
 
         return response()->json([

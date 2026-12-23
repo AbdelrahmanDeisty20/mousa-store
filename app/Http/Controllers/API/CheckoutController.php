@@ -4,6 +4,7 @@ namespace App\Http\Controllers\API;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\API\CheckoutRequest;
+use App\Mail\OrderConfirmationMail;
 use App\Models\{Coupon, Order, Property};
 use App\Service\CartIdentityResolver;
 use App\Service\CheckoutPricingService;
@@ -139,6 +140,12 @@ class CheckoutController extends Controller
             }
 
             DB::commit();
+
+            OrderConfirmationMail::dispatchForOrder(
+                order: $order,
+                locale: OrderConfirmationMail::resolveRequestLocale($request),
+                delaySeconds: 5,
+            );
 
             return response()->json([
                 'success' => true,

@@ -11,10 +11,14 @@ use App\Http\Requests\API\{LoginRequest, RegisterRequest, editProfileRequest};
 use App\Http\Requests\{EmailVerfived, resendCode};
 use App\Mail\OtpMail;
 use App\Models\{Otp, RefreshToken, User};
+use App\Service\CartIdentityResolver;
 use Carbon\Carbon;
 
 class AuthController extends Controller
 {
+    public function __construct(
+        private readonly CartIdentityResolver $identityResolver,
+    ) {}
     public function register(RegisterRequest $request)
     {
         $user = User::create($request->validated());
@@ -71,6 +75,7 @@ class AuthController extends Controller
         ->where("verified", false)
         ->where("is_used", false)
         ->where("expires_at", ">=", now())
+        ->latest('id')
         ->first();
 
     if (!$otpRecord) {
@@ -96,10 +101,14 @@ class AuthController extends Controller
     ]);
 
     // تحديث المستخدم إلى Verified
-    $otpRecord->user->update([
+    $verifiedUser = $otpRecord->user;
+    $verifiedUser->update([
         'is_verfived' => true,
         'updated_at' => now(),
     ]);
+
+    // دمج السلة وطلبات الزائر السابقة (حسب X-Device-Id أو البريد الإلكتروني المفعّل)
+    $this->identityResolver->mergeGuestDataForUser($request, $verifiedUser, trustVerifiedEmail: true);
 
     return response()->json([
         'success' => true,
@@ -189,6 +198,9 @@ class AuthController extends Controller
         ], 403); // Forbidden
     }
 
+    // دمج السلة وطلبات الزائر السابقة لحساب العميل عند تسجيل الدخول
+    $this->identityResolver->mergeGuestDataForUser($request, $user, trustVerifiedEmail: true);
+
     // Generate refresh token only after verification
     $refreshToken = Str::random(64);
     RefreshToken::create([
@@ -270,6 +282,8 @@ class AuthController extends Controller
                     'password' => 'social_login',
                 ]
             );
+
+            $this->identityResolver->mergeGuestDataForUser(request(), $user, trustVerifiedEmail: true);
 
             // إنشاء التوكن
             $token = $user->createToken('api')->plainTextToken;

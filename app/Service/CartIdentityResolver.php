@@ -3,6 +3,7 @@
 namespace App\Service;
 
 use App\Models\Cart;
+use App\Models\Order;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -137,6 +138,42 @@ class CartIdentityResolver
             ['user_id' => null, 'guest_token' => $guestToken, 'status' => 'active'],
             ['total' => 0]
         );
+    }
+
+    /**
+     * Merge any prior guest cart and guest orders (matched by explicit X-Device-Id / guest token,
+     * or by OTP/social-verified email) into the authenticated user's account.
+     */
+    public function mergeGuestDataForUser(Request $request, User $user, bool $trustVerifiedEmail = false): int
+    {
+        $explicitToken = $this->extractExplicitGuestToken($request);
+
+        if ($explicitToken !== null) {
+            $this->mergeGuestCartIntoUserCart($explicitToken, $user);
+        }
+
+        $normalizedEmail = mb_strtolower(trim((string) $user->email));
+        $canMatchEmail = $trustVerifiedEmail && $normalizedEmail !== '';
+
+        if ($explicitToken === null && ! $canMatchEmail) {
+            return 0;
+        }
+
+        return Order::whereNull('user_id')
+            ->where(function ($query) use ($explicitToken, $canMatchEmail, $normalizedEmail): void {
+                if ($explicitToken !== null) {
+                    $query->where('guest_token', $explicitToken);
+                }
+
+                if ($canMatchEmail) {
+                    $method = $explicitToken !== null ? 'orWhereRaw' : 'whereRaw';
+                    $query->{$method}('LOWER(user_email) = ?', [$normalizedEmail]);
+                }
+            })
+            ->update([
+                'user_id' => $user->id,
+                'guest_token' => null,
+            ]);
     }
 
     private function mergeGuestCartIntoUserCart(string $guestToken, User $user): void

@@ -22,6 +22,7 @@ use App\Filament\Resources\PageResource\Pages\EditPage;
 use App\Filament\Resources\ProductResource;
 use App\Filament\Resources\UserResource;
 use App\Filament\Resources\UserResource\Pages\CreateUser;
+use App\Mail\OrderConfirmationMail;
 use App\Mail\OrderStatusMail;
 use App\Mail\OtpMail;
 use App\Models\Address;
@@ -1092,5 +1093,197 @@ class FilamentAdminPanelTest extends TestCase
             ->assertOk()
             ->assertJsonPath('cart.user_id', $this->customer->id)
             ->assertJsonPath('cart.subtotal', 1000);
+    }
+
+    public function test_guest_orders_merge_on_auth_and_confirmation_email_respects_locale_and_payment_reference(): void
+    {
+        $gov = Governorate::firstOrFail();
+        Setting::updateOrCreate(
+            ['governorate_id' => $gov->id],
+            ['shipping' => 50, 'estimated_days' => '2-4', 'tax' => 0]
+        );
+
+        $category = Category::create(['name_ar' => 'أحذية', 'name_en' => 'Shoes', 'image' => 'c.jpg', 'sort_order' => 1]);
+        $brand = Brand::create(['name_ar' => 'بوما', 'name_en' => 'Puma', 'image' => 'b.jpg']);
+        $product = Product::create([
+            'name_ar' => 'حذاء رياضي كلاسيك',
+            'name_en' => 'Classic Running Shoe',
+            'desc_ar' => 'وصف',
+            'desc_en' => 'Desc',
+            'category_id' => $category->id,
+            'brand_id' => $brand->id,
+        ]);
+        $variant = Property::create([
+            'product_id' => $product->id,
+            'price' => 800,
+            'stock' => 25,
+            'main_image' => 'shoe.jpg',
+        ]);
+
+        \App\Models\Coupon::create([
+            'code' => 'WELCOME10',
+            'discount_type' => 'percent',
+            'discount_value' => 10,
+            'is_active' => true,
+        ]);
+
+        Mail::fake();
+        $this->app['auth']->forgetGuards();
+
+        // 1. Guest A places order with X-Device-Id + phone 01011112222
+        $orderA = $this->withHeaders([
+            'X-Device-Id' => 'dev-login-merge',
+            'Accept-Language' => 'ar',
+        ])->postJson('/api/v1/checkouts', [
+            'user_name' => 'Guest One',
+            'user_phone' => '01011112222',
+            'email' => 'guest.one@example.com',
+            'user_address' => '12 Nasr City, Cairo',
+            'governorate_id' => $gov->id,
+            'coupon_code' => 'WELCOME10',
+            'items' => [['property_id' => $variant->id, 'quantity' => 1]],
+        ])->assertOk()->json('order');
+
+        // Confirm Arabic queued email
+        Mail::assertQueued(OrderConfirmationMail::class, function (OrderConfirmationMail $mail) use ($orderA): bool {
+            return $mail->order->id === $orderA['id']
+                && $mail->mailLocale === 'ar'
+                && $mail->hasTo('guest.one@example.com');
+        });
+
+        // Pay order A via Fawry so reference_code FW-... is attached
+        $payA = $this->withHeaders(['X-Device-Id' => 'dev-login-merge'])
+            ->postJson("/api/v1/orders/{$orderA['id']}/pay", ['method' => 'fawry'])
+            ->assertOk();
+        $fawryRef = $payA->json('reference_code');
+        $this->assertStringStartsWith('FW-', (string) $fawryRef);
+
+        // Render confirmation email with loaded payment & reference_code
+        $arHtml = (new OrderConfirmationMail(Order::findOrFail($orderA['id']), 'ar'))->render();
+        $this->assertStringContainsString('alt="Mousa Store"', $arHtml);
+        $this->assertStringContainsString('shoe.jpg', $arHtml);
+        $this->assertStringContainsString($orderA['order_number'], $arHtml);
+        $this->assertStringContainsString('WELCOME10', $arHtml);
+        $this->assertStringContainsString('فوري', $arHtml);
+        $this->assertStringContainsString($fawryRef, $arHtml);
+        $this->assertStringContainsString('https://mousa-store-sooty.vercel.app/orders', $arHtml);
+
+        // 2. Guest B (different X-Device-Id, NO email, SAME phone 01011112222) - must NOT merge into customer by phone alone
+        $orderB = $this->withHeaders(['X-Device-Id' => 'dev-other'])
+            ->postJson('/api/v1/checkouts', [
+                'user_name' => 'Other Stranger',
+                'user_phone' => '01011112222',
+                'user_address' => '22 Dokki St, Giza',
+                'governorate_id' => $gov->id,
+                'items' => [['property_id' => $variant->id, 'quantity' => 1]],
+            ])->assertOk()->json('order');
+
+        // Login as $this->customer using X-Device-Id: dev-login-merge
+        $loginRes = $this->withHeaders(['X-Device-Id' => 'dev-login-merge'])
+            ->postJson('/api/v1/login', [
+                'email' => $this->customer->email,
+                'password' => '123456789',
+            ])->assertOk();
+
+        $customerToken = $loginRes->json('token');
+        $this->assertSame($this->customer->id, Order::findOrFail($orderA['id'])->user_id);
+        $this->assertNull(Order::findOrFail($orderB['id'])->user_id);
+
+        $this->withToken($customerToken)
+            ->getJson('/api/v1/orders')
+            ->assertOk()
+            ->assertJsonFragment(['order_number' => $orderA['order_number']])
+            ->assertJsonMissing(['order_number' => $orderB['order_number']]);
+
+        // Cross-device guest tracking works via order_number + formatted phone
+        $this->flushHeaders();
+        $this->app['auth']->forgetGuards();
+        $this->withHeaders(['X-Device-Id' => 'fresh-device-999'])
+            ->getJson('/api/v1/order?order_number=' . urlencode($orderB['order_number']) . '&phone=' . urlencode('+201011112222'))
+            ->assertOk()
+            ->assertJsonPath('data.order.order_number', $orderB['order_number']);
+
+        // 3. Guest places English checkout + another guest order with same email from another device -> register + verify-otp merges both AFTER OTP verification
+        $enOrder = $this->withHeaders([
+            'X-Device-Id' => 'dev-reg-1',
+            'Accept-Language' => 'en',
+        ])->postJson('/api/v1/checkouts', [
+            'user_name' => 'Mariam Ali',
+            'user_phone' => '01098765432',
+            'email' => 'Mariam.New@Example.com',
+            'user_address' => '5 Zamalek St, Cairo',
+            'governorate_id' => $gov->id,
+            'items' => [['property_id' => $variant->id, 'quantity' => 1]],
+        ])->assertOk()->json('order');
+
+        Mail::assertQueued(OrderConfirmationMail::class, function (OrderConfirmationMail $mail) use ($enOrder): bool {
+            return $mail->order->id === $enOrder['id']
+                && $mail->mailLocale === 'en'
+                && $mail->hasTo('Mariam.New@Example.com');
+        });
+
+        $enHtml = (new OrderConfirmationMail(Order::findOrFail($enOrder['id']), 'en'))->render();
+        $this->assertStringContainsString('Thank you for your order with Mousa Store!', $enHtml);
+        $this->assertStringContainsString('Classic Running Shoe', $enHtml);
+        $this->assertStringContainsString('Track Your Order', $enHtml);
+        $this->assertStringContainsString('https://mousa-store-sooty.vercel.app/orders', $enHtml);
+
+        $enOrderOtherDevice = $this->withHeaders(['X-Device-Id' => 'dev-reg-other'])
+            ->postJson('/api/v1/checkouts', [
+                'user_name' => 'Mariam Other Device',
+                'user_phone' => '01098765432',
+                'email' => 'mariam.new@example.com',
+                'user_address' => '8 Maadi St, Cairo',
+                'governorate_id' => $gov->id,
+                'items' => [['property_id' => $variant->id, 'quantity' => 1]],
+            ])->assertOk()->json('order');
+
+        $this->withHeaders(['X-Device-Id' => 'dev-reg-1'])
+            ->postJson('/api/v1/register', [
+                'first_name' => 'Mariam',
+                'last_name' => 'Adel',
+                'email' => 'mariam.new@example.com',
+                'phone' => '01098765432',
+                'password' => 'SecretPass123',
+                'password_confirmation' => 'SecretPass123',
+            ])->assertOk();
+
+        // Must NOT merge before OTP verification
+        $this->assertNull(Order::findOrFail($enOrder['id'])->user_id);
+        $this->assertNull(Order::findOrFail($enOrderOtherDevice['id'])->user_id);
+
+        $otpCode = null;
+        Mail::assertQueued(OtpMail::class, function (OtpMail $mail) use (&$otpCode): bool {
+            if ($mail->hasTo('mariam.new@example.com')) {
+                $otpCode = $mail->otpCode;
+
+                return true;
+            }
+
+            return false;
+        });
+        $this->assertNotNull($otpCode);
+
+        $this->withHeaders(['X-Device-Id' => 'dev-reg-1'])
+            ->postJson('/api/v1/verify-otp', [
+                'email' => 'mariam.new@example.com',
+                'otp' => $otpCode,
+            ])->assertOk()
+            ->assertJsonPath('success', true);
+
+        $newUser = User::where('email', 'mariam.new@example.com')->firstOrFail();
+        $this->assertSame($newUser->id, Order::findOrFail($enOrder['id'])->user_id);
+        $this->assertSame($newUser->id, Order::findOrFail($enOrderOtherDevice['id'])->user_id);
+
+        $newLogin = $this->postJson('/api/v1/login', [
+            'email' => 'mariam.new@example.com',
+            'password' => 'SecretPass123',
+        ])->assertOk();
+
+        $this->withToken($newLogin->json('token'))
+            ->getJson('/api/v1/orders')
+            ->assertOk()
+            ->assertJsonFragment(['order_number' => $enOrder['order_number']])
+            ->assertJsonFragment(['order_number' => $enOrderOtherDevice['order_number']]);
     }
 }

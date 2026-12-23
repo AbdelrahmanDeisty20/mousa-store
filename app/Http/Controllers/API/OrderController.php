@@ -11,11 +11,28 @@ use Illuminate\Http\Request;
 
 class OrderController extends Controller
 {
+    private function applyGuestContactFilter($query, string $contact): void
+    {
+        $normalizedEmail = mb_strtolower($contact);
+        $localPhone = (string) preg_replace('/^\+?20/', '0', $contact);
+        $intlPhone = str_starts_with($localPhone, '0') ? '+2' . $localPhone : $contact;
+        $phoneVariants = array_values(array_unique(array_filter([$contact, $localPhone, $intlPhone])));
+
+        $query->where(function ($q) use ($phoneVariants, $normalizedEmail): void {
+            $q->whereIn('user_phone', $phoneVariants)
+                ->orWhereRaw('LOWER(user_email) = ?', [$normalizedEmail]);
+        });
+    }
+
     public function index(Request $request, CartIdentityResolver $identityResolver)
     {
         $identity = $identityResolver->resolve($request);
         $user = $identity['user'];
         $guestToken = $identity['guest_token'];
+
+        if ($user && $user->is_verfived) {
+            $identityResolver->mergeGuestDataForUser($request, $user, trustVerifiedEmail: true);
+        }
 
         $query = Order::with([
             'items' => function ($query) {
@@ -32,19 +49,14 @@ class OrderController extends Controller
         if ($user) {
             $query->where('user_id', $user->id);
         } else {
-            $query->whereNull('user_id');
-
             $orderNumber = trim((string) $request->input('order_number', ''));
             $contact = trim((string) ($request->input('phone') ?? $request->input('user_phone') ?? $request->input('email') ?? ''));
 
             if ($orderNumber !== '' && $contact !== '') {
-                $query->where('order_number', $orderNumber)
-                    ->where(function ($q) use ($contact): void {
-                        $q->where('user_phone', $contact)
-                            ->orWhereRaw('LOWER(user_email) = ?', [mb_strtolower($contact)]);
-                    });
+                $query->where('order_number', $orderNumber);
+                $this->applyGuestContactFilter($query, $contact);
             } else {
-                $query->where('guest_token', $guestToken);
+                $query->whereNull('user_id')->where('guest_token', $guestToken);
             }
         }
 
@@ -105,18 +117,14 @@ class OrderController extends Controller
         if ($user) {
             $orderQuery->where('user_id', $user->id);
         } else {
-            $orderQuery->whereNull('user_id');
-
+            $orderNumber = trim((string) ($data['order_number'] ?? ''));
             $contact = trim((string) ($data['phone'] ?? $data['user_phone'] ?? $data['email'] ?? ''));
 
-            if (! empty($data['order_number']) && $contact !== '') {
-                $orderQuery->where(function ($q) use ($guestToken, $contact): void {
-                    $q->where('guest_token', $guestToken)
-                        ->orWhere('user_phone', $contact)
-                        ->orWhereRaw('LOWER(user_email) = ?', [mb_strtolower($contact)]);
-                });
+            if ($orderNumber !== '' && $contact !== '') {
+                $orderQuery->where('order_number', $orderNumber);
+                $this->applyGuestContactFilter($orderQuery, $contact);
             } else {
-                $orderQuery->where('guest_token', $guestToken);
+                $orderQuery->whereNull('user_id')->where('guest_token', $guestToken);
             }
         }
 
