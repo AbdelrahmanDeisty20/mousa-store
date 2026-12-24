@@ -30,18 +30,32 @@ class Banner extends Model
     {
         return asset('storage/banners/' . $this->image);
     }
-    public function getDescAttribute()
+    public function getDescAttribute(): ?string
     {
         $locale = app()->getLocale();
+        $localized = $this->{"short_desc_{$locale}"} ?? null;
 
-        return $this->{"short_desc_{$locale}"} ?? $this->short_desc_en ?? $this->short_desc_ar;
+        if (filled($localized)) {
+            return (string) $localized;
+        }
+
+        return filled($this->short_desc_en)
+            ? (string) $this->short_desc_en
+            : (filled($this->short_desc_ar) ? (string) $this->short_desc_ar : null);
     }
 
-    public function getTitleAttribute()
+    public function getTitleAttribute(): ?string
     {
         $locale = app()->getLocale();
+        $localized = $this->{"title_{$locale}"} ?? null;
 
-        return $this->{"title_{$locale}"} ?? $this->title_en ?? $this->title_ar;
+        if (filled($localized)) {
+            return (string) $localized;
+        }
+
+        return filled($this->title_en)
+            ? (string) $this->title_en
+            : (filled($this->title_ar) ? (string) $this->title_ar : null);
     }
 
 }

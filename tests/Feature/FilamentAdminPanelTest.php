@@ -1379,14 +1379,27 @@ class FilamentAdminPanelTest extends TestCase
         $dashboard->assertSee('https://mousa-store-sooty.vercel.app/', false);
         $dashboard->assertSee('زيارة الموقع');
 
-        $imageOnlyBanner = Banner::create(['image' => 'hero-only.jpg']);
-        $this->assertNull($imageOnlyBanner->title_ar);
-        $this->assertNull($imageOnlyBanner->title);
+        $arabicOnlyBanner = Banner::create([
+            'title_ar' => 'بانر عربي فقط',
+            'short_desc_ar' => 'وصف عربي للبانر',
+            'image' => 'hero-ar.jpg',
+        ]);
+        app()->setLocale('en');
+        $this->assertSame('بانر عربي فقط', $arabicOnlyBanner->title);
+        $this->assertSame('وصف عربي للبانر', $arabicOnlyBanner->desc);
+        app()->setLocale('ar');
 
-        $bannerEdit = $this->actingAs($this->admin)->get("/admin/banners/{$imageOnlyBanner->id}/edit");
+        $bannerEdit = $this->actingAs($this->admin)->get("/admin/banners/{$arabicOnlyBanner->id}/edit");
         $bannerEdit->assertOk();
-        $bannerEdit->assertDontSee('short_desc_ar', false);
-        $bannerEdit->assertDontSee('title_ar', false);
+        $bannerEdit->assertSee('title_ar', false);
+        $bannerEdit->assertSee('short_desc_ar', false);
+
+        $this->getJson('/api/v1/banners', ['Accept-Language' => 'en'])
+            ->assertOk()
+            ->assertJsonFragment([
+                'title' => 'بانر عربي فقط',
+                'desc' => 'وصف عربي للبانر',
+            ]);
 
         $this->actingAs($this->admin)->get('/admin/payment-methods')->assertOk();
     }

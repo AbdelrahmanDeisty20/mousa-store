@@ -11,6 +11,8 @@ use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
@@ -74,7 +76,34 @@ class BannerResource extends Resource
     {
         return $schema->components([
             Section::make(__('Banner Details'))
+                ->columns(2)
                 ->schema([
+                    TextInput::make('title_ar')
+                        ->label(__('Title (Arabic)'))
+                        ->maxLength(255)
+                        ->nullable()
+                        ->dehydrateStateUsing(fn (?string $state): ?string => filled($state) ? trim($state) : null)
+                        ->unique(ignoreRecord: true),
+
+                    TextInput::make('title_en')
+                        ->label(__('Title (English)'))
+                        ->maxLength(255)
+                        ->nullable()
+                        ->dehydrateStateUsing(fn (?string $state): ?string => filled($state) ? trim($state) : null)
+                        ->unique(ignoreRecord: true),
+
+                    Textarea::make('short_desc_ar')
+                        ->label(__('Short Description (Arabic)'))
+                        ->nullable()
+                        ->dehydrateStateUsing(fn (?string $state): ?string => filled($state) ? trim($state) : null)
+                        ->rows(3),
+
+                    Textarea::make('short_desc_en')
+                        ->label(__('Short Description (English)'))
+                        ->nullable()
+                        ->dehydrateStateUsing(fn (?string $state): ?string => filled($state) ? trim($state) : null)
+                        ->rows(3),
+
                     MediaField::singleUpload('image', 'banners', 4096)
                         ->label(__('Banner Image'))
                         ->required(fn (string $operation): bool => $operation === 'create')
@@ -88,7 +117,24 @@ class BannerResource extends Resource
         return $table
             ->defaultSort('id', 'desc')
             ->columns([
-                MediaField::column('image', 'banners', __('Banner Image'), 120),
+                MediaField::column('image', 'banners', __('Banner Image'), 96),
+
+                TextColumn::make('title_ar')
+                    ->label(__('Title (Arabic)'))
+                    ->placeholder('—')
+                    ->searchable()
+                    ->sortable(),
+
+                TextColumn::make('title_en')
+                    ->label(__('Title (English)'))
+                    ->placeholder('—')
+                    ->searchable()
+                    ->sortable(),
+
+                TextColumn::make('short_desc_ar')
+                    ->label(__('Description'))
+                    ->placeholder('—')
+                    ->limit(45),
 
                 TextColumn::make('created_at')
                     ->label(__('Created At'))
