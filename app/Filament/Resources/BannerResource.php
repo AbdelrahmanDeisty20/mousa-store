@@ -11,8 +11,6 @@ use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
-use Filament\Forms\Components\Textarea;
-use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
@@ -76,30 +74,7 @@ class BannerResource extends Resource
     {
         return $schema->components([
             Section::make(__('Banner Details'))
-                ->columns(2)
                 ->schema([
-                    TextInput::make('title_ar')
-                        ->label(__('Title (Arabic)'))
-                        ->required()
-                        ->maxLength(255)
-                        ->unique(ignoreRecord: true),
-
-                    TextInput::make('title_en')
-                        ->label(__('Title (English)'))
-                        ->required()
-                        ->maxLength(255)
-                        ->unique(ignoreRecord: true),
-
-                    Textarea::make('short_desc_ar')
-                        ->label(__('Short Description (Arabic)'))
-                        ->required()
-                        ->rows(3),
-
-                    Textarea::make('short_desc_en')
-                        ->label(__('Short Description (English)'))
-                        ->required()
-                        ->rows(3),
-
                     MediaField::singleUpload('image', 'banners', 4096)
                         ->label(__('Banner Image'))
                         ->required(fn (string $operation): bool => $operation === 'create')
@@ -111,22 +86,14 @@ class BannerResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->defaultSort('id', 'desc')
             ->columns([
-                MediaField::column('image', 'banners', __('Image'), 64),
+                MediaField::column('image', 'banners', __('Banner Image'), 120),
 
-                TextColumn::make('title_ar')
-                    ->label(__('Title (Arabic)'))
-                    ->searchable()
+                TextColumn::make('created_at')
+                    ->label(__('Created At'))
+                    ->dateTime('Y-m-d H:i')
                     ->sortable(),
-
-                TextColumn::make('title_en')
-                    ->label(__('Title (English)'))
-                    ->searchable()
-                    ->sortable(),
-
-                TextColumn::make('short_desc_ar')
-                    ->label(__('Description'))
-                    ->limit(45),
             ])
             ->recordActions([
                 EditAction::make(),

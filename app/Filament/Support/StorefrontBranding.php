@@ -339,48 +339,12 @@ HTML);
         background: #f9fafb;
         cursor: pointer;
         text-decoration: none;
-        transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     }
 
     html.dark .ms-auth-action-btn {
         border-color: #2e3038;
         color: #e5e7eb;
         background: #1c1d22;
-    }
-
-    .ms-visit-store-btn {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.35rem;
-        padding: 0.4rem 0.8rem;
-        border-radius: 0.5rem;
-        border: 1px solid rgba(217, 20, 30, 0.28);
-        font-size: 0.78rem;
-        font-weight: 700;
-        color: #D9141E;
-        background: rgba(217, 20, 30, 0.08);
-        text-decoration: none;
-        white-space: nowrap;
-        transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
-    }
-
-    .ms-visit-store-btn:hover {
-        background: #D9141E;
-        border-color: #D9141E;
-        color: #ffffff;
-        transform: translateY(-1px);
-    }
-
-    html.dark .ms-visit-store-btn {
-        border-color: rgba(248, 113, 113, 0.35);
-        color: #fca5a5;
-        background: rgba(217, 20, 30, 0.16);
-    }
-
-    html.dark .ms-visit-store-btn:hover {
-        background: #D9141E;
-        border-color: #D9141E;
-        color: #ffffff;
     }
 </style>
 CSS);
@@ -393,34 +357,14 @@ CSS);
         return ($url !== '' ? rtrim($url, '/') : 'https://mousa-store-sooty.vercel.app') . '/';
     }
 
-    public static function visitStorefrontButton(): string
-    {
-        $storeUrl = e(self::storefrontUrl());
-        $label = e(__('Visit Website'));
-
-        return <<<HTML
-<a href="{$storeUrl}" target="_blank" rel="noopener noreferrer" class="ms-visit-store-btn" title="{$label}">
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" style="width:0.95rem;height:0.95rem;flex-shrink:0;" aria-hidden="true">
-        <path fill-rule="evenodd" d="M4.25 5.5a.75.75 0 0 0-.75.75v8.5c0 .414.336.75.75.75h8.5a.75.75 0 0 0 .75-.75v-4a.75.75 0 0 1 1.5 0v4A2.25 2.25 0 0 1 12.75 17h-8.5A2.25 2.25 0 0 1 2 14.75v-8.5A2.25 2.25 0 0 1 4.25 4h5a.75.75 0 0 1 0 1.5h-5Z" clip-rule="evenodd" />
-        <path fill-rule="evenodd" d="M6.194 12.753a.75.75 0 0 0 1.06.053L16.5 4.44v2.81a.75.75 0 0 0 1.5 0v-4.5a.75.75 0 0 0-.75-.75h-4.5a.75.75 0 0 0 0 1.5h2.553l-9.056 8.194a.75.75 0 0 0-.053 1.06Z" clip-rule="evenodd" />
-    </svg>
-    <span>{$label}</span>
-</a>
-HTML;
-    }
-
     public static function topbarLanguageSwitch(): HtmlString
     {
         $target = App::getLocale() === 'ar' ? 'en' : 'ar';
         $label = $target === 'en' ? 'English' : 'العربية';
         $url = e(route('filament.admin.switch-lang', ['lang' => $target]));
-        $visitButton = self::visitStorefrontButton();
 
         return new HtmlString(
-            '<div style="display:inline-flex;align-items:center;gap:0.5rem;">'
-            . $visitButton
-            . "<a href=\"{$url}\" class=\"ms-auth-action-btn\" title=\"Switch Language\">{$label}</a>"
-            . '</div>'
+            "<a href=\"{$url}\" class=\"ms-auth-action-btn\" title=\"Switch Language\">{$label}</a>"
         );
     }
 
@@ -433,7 +377,6 @@ HTML;
         $langLabel = $target === 'en' ? 'English' : 'العربية';
         $langUrl = e(route('filament.admin.switch-lang', ['lang' => $target]));
         $themeLabel = e(__('Theme'));
-        $visitButton = self::visitStorefrontButton();
 
         return new HtmlString(<<<HTML
 <header class="ms-auth-topbar">
@@ -442,7 +385,6 @@ HTML;
         <img src="{$darkLogo}" alt="Mousa Store" class="ms-logo-dark-only" style="height:44px;width:auto;object-fit:contain;" />
     </a>
     <div style="display:inline-flex;align-items:center;gap:0.5rem;">
-        {$visitButton}
         <button
             type="button"
             class="ms-auth-action-btn"

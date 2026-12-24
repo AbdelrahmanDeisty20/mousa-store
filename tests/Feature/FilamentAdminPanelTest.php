@@ -1379,6 +1379,15 @@ class FilamentAdminPanelTest extends TestCase
         $dashboard->assertSee('https://mousa-store-sooty.vercel.app/', false);
         $dashboard->assertSee('زيارة الموقع');
 
+        $imageOnlyBanner = Banner::create(['image' => 'hero-only.jpg']);
+        $this->assertNull($imageOnlyBanner->title_ar);
+        $this->assertNull($imageOnlyBanner->title);
+
+        $bannerEdit = $this->actingAs($this->admin)->get("/admin/banners/{$imageOnlyBanner->id}/edit");
+        $bannerEdit->assertOk();
+        $bannerEdit->assertDontSee('short_desc_ar', false);
+        $bannerEdit->assertDontSee('title_ar', false);
+
         $this->actingAs($this->admin)->get('/admin/payment-methods')->assertOk();
     }
 }

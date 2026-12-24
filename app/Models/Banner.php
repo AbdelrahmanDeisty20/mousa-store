@@ -34,13 +34,14 @@ class Banner extends Model
     {
         $locale = app()->getLocale();
 
-        return $this->{"short_desc_{$locale}"} ?? $this->desc_en;
+        return $this->{"short_desc_{$locale}"} ?? $this->short_desc_en ?? $this->short_desc_ar;
     }
+
     public function getTitleAttribute()
     {
         $locale = app()->getLocale();
 
-        return $this->{"title_{$locale}"} ?? $this->name_en;
+        return $this->{"title_{$locale}"} ?? $this->title_en ?? $this->title_ar;
     }
 
 }

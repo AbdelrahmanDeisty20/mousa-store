@@ -17,6 +17,7 @@ use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
+use Filament\Navigation\NavigationItem;
 use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
@@ -70,6 +71,13 @@ class AdminPanelProvider extends PanelProvider
             ->pages([
                 Dashboard::class,
             ])
+            ->navigationItems([
+                NavigationItem::make('visit_website')
+                    ->label(fn (): string => __('Visit Website'))
+                    ->icon(Heroicon::OutlinedGlobeAlt)
+                    ->url(fn (): string => StorefrontBranding::storefrontUrl(), shouldOpenInNewTab: true)
+                    ->sort(-1),
+            ])
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\Filament\Widgets')
             ->widgets([
                 StatsOverview::class,
@@ -78,11 +86,6 @@ class AdminPanelProvider extends PanelProvider
                 TopProductsWidget::class,
             ])
             ->userMenuItems([
-                Action::make('visitWebsite')
-                    ->label(fn (): string => __('Visit Website'))
-                    ->icon(Heroicon::OutlinedArrowTopRightOnSquare)
-                    ->url(fn (): string => StorefrontBranding::storefrontUrl(), shouldOpenInNewTab: true),
-
                 Action::make('switchLanguage')
                     ->label(fn (): string => app()->getLocale() === 'ar' ? 'English' : 'العربية')
                     ->icon(Heroicon::OutlinedLanguage)
