@@ -2,17 +2,17 @@
 
 namespace App\Mail;
 
+use App\Mail\Concerns\HasTransactionalHeaders;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
-use Illuminate\Mail\Mailables\Address;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 
 class OtpMail extends Mailable implements ShouldQueue
 {
-    use Queueable, SerializesModels;
+    use HasTransactionalHeaders, Queueable, SerializesModels;
 
     public string $projectName;
 
@@ -38,11 +38,9 @@ class OtpMail extends Mailable implements ShouldQueue
             ? "{$this->projectName} | كود استعادة كلمة المرور - Password Reset Code"
             : "{$this->projectName} | كود تفعيل الحساب - Verification Code";
 
-        $fromAddress = config('mail.from.address');
-        $from = $fromAddress ? new Address($fromAddress, $this->projectName) : null;
-
         return new Envelope(
-            from: $from,
+            from: $this->resolvedFromAddress(),
+            replyTo: $this->resolvedReplyTo(),
             subject: $subject,
         );
     }
@@ -54,6 +52,7 @@ class OtpMail extends Mailable implements ShouldQueue
     {
         return new Content(
             view: 'emails.otp',
+            text: 'emails.otp-text',
         );
     }
 }

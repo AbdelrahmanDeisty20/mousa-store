@@ -4,15 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ $isAr ? "تأكيد طلبك #{$order->order_number}" : "Order Confirmation #{$order->order_number}" }}</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@400;600;700&display=swap" rel="stylesheet">
 </head>
-<body style="margin:0;padding:0;background-color:#f4f5f7;font-family:'Alexandria',Arial,Helvetica,sans-serif;color:#111827;">
+<body style="margin:0;padding:0;background-color:#f4f5f7;font-family:Tahoma,Arial,Helvetica,sans-serif;color:#111827;">
 @php
-    $logoPath = public_path('mainlogo-dark.png');
-    $logoSrc = (isset($message) && is_file($logoPath))
-        ? $message->embed($logoPath)
-        : asset('mainlogo-dark.png');
+    $logoSrc = \App\Mail\OrderStatusMail::resolveLogoSrc($message ?? null);
 
     $customerName = trim((string) ($order->user_name ?: trim(($order->user?->first_name ?? '') . ' ' . ($order->user?->last_name ?? ''))))
         ?: ($isAr ? 'عميلنا العزيز' : 'Valued Customer');

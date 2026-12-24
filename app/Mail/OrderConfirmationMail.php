@@ -2,13 +2,13 @@
 
 namespace App\Mail;
 
+use App\Mail\Concerns\HasTransactionalHeaders;
 use App\Models\Order;
 use App\Models\PaymentMethod;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Mailable;
-use Illuminate\Mail\Mailables\Address;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\Mail;
 
 class OrderConfirmationMail extends Mailable implements ShouldQueue
 {
-    use Queueable, SerializesModels;
+    use HasTransactionalHeaders, Queueable, SerializesModels;
 
     public string $projectName;
 
@@ -137,8 +137,6 @@ class OrderConfirmationMail extends Mailable implements ShouldQueue
      */
     public function envelope(): Envelope
     {
-        $fromAddress = config('mail.from.address');
-        $from = $fromAddress ? new Address($fromAddress, $this->projectName) : null;
         $orderNumber = $this->order->order_number;
 
         $subject = $this->mailLocale === 'en'
@@ -146,7 +144,8 @@ class OrderConfirmationMail extends Mailable implements ShouldQueue
             : "{$this->projectName} | تأكيد استلام طلبك #{$orderNumber}";
 
         return new Envelope(
-            from: $from,
+            from: $this->resolvedFromAddress(),
+            replyTo: $this->resolvedReplyTo(),
             subject: $subject,
         );
     }
@@ -168,6 +167,7 @@ class OrderConfirmationMail extends Mailable implements ShouldQueue
 
         return new Content(
             view: 'emails.order-confirmation',
+            text: 'emails.order-confirmation-text',
             with: [
                 'locale' => $this->mailLocale,
                 'isAr' => $this->mailLocale !== 'en',

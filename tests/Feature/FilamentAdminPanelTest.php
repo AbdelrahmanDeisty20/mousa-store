@@ -1428,6 +1428,16 @@ class FilamentAdminPanelTest extends TestCase
         $this->assertArrayNotHasKey('title_ar', $apiBanner);
         $this->assertArrayNotHasKey('desc_ar', $apiBanner);
 
+        // Mailables include plain-text alternative + transactional headers, and avoid heavy CID attachments on HTTPS production
+        config(['app.url' => 'https://mousa-store.fourthpyramidagcy.com']);
+        $confMail = new OrderConfirmationMail($order->fresh(), 'ar');
+        $this->assertFalse(OrderStatusMail::shouldEmbedLocalImages());
+        $this->assertSame('emails.order-confirmation-text', $confMail->content()->text);
+        $this->assertSame('auto-generated', $confMail->headers()->text['Auto-Submitted'] ?? null);
+        $renderedConf = $confMail->render();
+        $this->assertStringContainsString('mainlogo-dark.png', $renderedConf);
+        $this->assertStringNotContainsString('fonts.googleapis.com', $renderedConf);
+
         $this->actingAs($this->admin)->get('/admin/payment-methods')->assertOk();
     }
 }

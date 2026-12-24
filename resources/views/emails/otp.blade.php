@@ -4,10 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ $projectName }} - Verification Code</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@400;600;700&display=swap" rel="stylesheet">
 </head>
-<body style="margin:0;padding:0;background-color:#f4f5f7;font-family:'Alexandria',Arial,Helvetica,sans-serif;color:#111827;">
+<body style="margin:0;padding:0;background-color:#f4f5f7;font-family:Tahoma,Arial,Helvetica,sans-serif;color:#111827;">
 @php
     $isReset = str_contains($purpose, 'forgot_password');
     $displayName = trim($recipientName);

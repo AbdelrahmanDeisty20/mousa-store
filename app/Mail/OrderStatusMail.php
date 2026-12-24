@@ -3,12 +3,12 @@
 namespace App\Mail;
 
 use App\Filament\Support\MediaField;
+use App\Mail\Concerns\HasTransactionalHeaders;
 use App\Models\Order;
 use App\Models\Property;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
-use Illuminate\Mail\Mailables\Address;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Storage;
 
 class OrderStatusMail extends Mailable implements ShouldQueue
 {
-    use Queueable, SerializesModels;
+    use HasTransactionalHeaders, Queueable, SerializesModels;
 
     public string $projectName;
 
@@ -36,8 +36,24 @@ class OrderStatusMail extends Mailable implements ShouldQueue
             : 'Mousa Store';
     }
 
+    public static function resolveLogoSrc(mixed $mailMessage = null): string
+    {
+        $logoPath = public_path('mainlogo-dark.png');
+
+        if (
+            self::shouldEmbedLocalImages()
+            && $mailMessage !== null
+            && method_exists($mailMessage, 'embed')
+            && is_file($logoPath)
+        ) {
+            return $mailMessage->embed($logoPath);
+        }
+
+        return asset('mainlogo-dark.png');
+    }
+
     /**
-     * Resolve an email-safe image source (CID-embedded when stored locally, or public/external URL)
+     * Resolve an email-safe image source (public HTTPS URL in production, or CID-embedded locally)
      * for an ordered product variant.
      */
     public static function resolveItemImageSrc(Property $item, mixed $mailMessage = null): ?string
@@ -55,7 +71,7 @@ class OrderStatusMail extends Mailable implements ShouldQueue
 
         $relative = str_contains($rawImage, '/') ? ltrim($rawImage, '/') : "products/{$rawImage}";
 
-        if (Storage::disk('public')->exists($relative)) {
+        if (self::shouldEmbedLocalImages() && Storage::disk('public')->exists($relative)) {
             $fullPath = Storage::disk('public')->path($relative);
             if ($mailMessage !== null && method_exists($mailMessage, 'embed') && is_file($fullPath)) {
                 return $mailMessage->embed($fullPath);
@@ -155,12 +171,11 @@ class OrderStatusMail extends Mailable implements ShouldQueue
      */
     public function envelope(): Envelope
     {
-        $fromAddress = config('mail.from.address');
-        $from = $fromAddress ? new Address($fromAddress, $this->projectName) : null;
         $meta = $this->statusMeta();
 
         return new Envelope(
-            from: $from,
+            from: $this->resolvedFromAddress(),
+            replyTo: $this->resolvedReplyTo(),
             subject: $meta['subject'],
         );
     }
@@ -179,6 +194,7 @@ class OrderStatusMail extends Mailable implements ShouldQueue
 
         return new Content(
             view: 'emails.order-status',
+            text: 'emails.order-status-text',
             with: [
                 'meta' => $this->statusMeta(),
                 'notice' => $this->notice ?? $this->order->notice,
