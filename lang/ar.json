@@ -1565,5 +1565,21 @@
     "Vodafone Cash": "فودافون كاش",
     "Fawry": "فوري",
     "Valu": "فاليو",
-    "Sympl": "سيمبل"
+    "Sympl": "سيمبل",
+    "Favorites": "المفضلة",
+    "Comment": "التعليق",
+    "Role": "الدور / الصلاحية",
+    "Admin": "مدير النظام",
+    "Order cancelled successfully": "تم إلغاء الطلب بنجاح",
+    "Optional external URL (supports {order_id}, {payment_id}, {order_number}, {amount}).": "رابط بوابة الدفع الاختياري (يدعم المتغيرات: {order_id}, {payment_id}, {order_number}, {amount}).",
+    "Total Stock": "إجمالي المخزون",
+    "After Discount": "بعد الخصم",
+    "Reference Code": "الرقم المرجعي",
+    "Upcoming": "قادم",
+    "Expired": "منتهي",
+    "No attributes": "بدون خصائص",
+    "Payment Gateway Response": "رد بوابة الدفع",
+    "Original Price": "السعر الأصلي",
+    "Offer Status": "حالة العرض",
+    "Active Offer": "عرض نشط"
 }

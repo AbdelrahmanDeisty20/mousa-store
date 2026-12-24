@@ -47,17 +47,19 @@ class AdminPanelProvider extends PanelProvider
             ->brandLogoHeight('2.75rem')
             ->favicon(asset('mainlogo.png'))
             ->font(
-                'Alexandria',
-                url: 'https://fonts.googleapis.com/css2?family=Alexandria:wght@300;400;500;600;700;800;900&display=swap',
+                'Cairo',
+                url: 'https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap',
                 provider: GoogleFontProvider::class,
             )
             ->login(Login::class)
             ->profile(EditProfile::class, isSimple: false)
             ->colors([
                 'primary' => Color::hex('#D9141E'),
-                'danger' => Color::hex('#DC2626'),
+                'danger' => Color::hex('#E11D48'),
                 'success' => Color::hex('#10B981'),
-                'gray' => Color::Zinc,
+                'warning' => Color::hex('#F59E0B'),
+                'info' => Color::hex('#0EA5E9'),
+                'gray' => Color::Slate,
             ])
             ->maxContentWidth(Width::Full)
             ->sidebarCollapsibleOnDesktop()

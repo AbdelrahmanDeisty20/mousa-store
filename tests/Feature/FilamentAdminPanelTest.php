@@ -43,6 +43,7 @@ use App\Models\Payment;
 use App\Models\Product;
 use App\Models\ProductBanner;
 use App\Models\Property;
+use App\Models\Attribute;
 use App\Models\Review;
 use App\Models\Setting;
 use App\Models\User;
@@ -107,7 +108,8 @@ class FilamentAdminPanelTest extends TestCase
         $loginResponse->assertSee('mainlogo.png', false);
         $loginResponse->assertSee('mainlogo-dark.png', false);
         $loginResponse->assertSee('#D9141E', false);
-        $loginResponse->assertSee('Alexandria', false);
+        $loginResponse->assertSee('--ms-primary-soft', false);
+        $loginResponse->assertSee('Cairo', false);
         $loginResponse->assertSee('SPORTSWEAR', false);
 
         $this->actingAs($this->customer)
@@ -1285,5 +1287,92 @@ class FilamentAdminPanelTest extends TestCase
             ->assertOk()
             ->assertJsonFragment(['order_number' => $enOrder['order_number']])
             ->assertJsonFragment(['order_number' => $enOrderOtherDevice['order_number']]);
+    }
+
+    public function test_dashboard_surfaces_variant_attributes_gallery_customer_email_and_payment_reference(): void
+    {
+        $gov = Governorate::firstOrFail();
+        $category = Category::create(['name_ar' => 'إكسسوارات', 'name_en' => 'Accessories', 'image' => 'c.jpg', 'sort_order' => 1]);
+        $brand = Brand::create(['name_ar' => 'بوما', 'name_en' => 'Puma', 'image' => 'b.jpg']);
+
+        $product = Product::create([
+            'name_ar' => 'حقيبة ظهر رياضية',
+            'name_en' => 'Sports Backpack',
+            'desc_ar' => 'وصف عربي للحقيبة',
+            'desc_en' => 'English bag description',
+            'category_id' => $category->id,
+            'brand_id' => $brand->id,
+        ]);
+
+        $variant = Property::create([
+            'product_id' => $product->id,
+            'price' => 500,
+            'stock' => 14,
+            'main_image' => 'bag-main.jpg',
+            'images' => ['bag-gallery-1.jpg'],
+        ]);
+
+        Attribute::create([
+            'property_id' => $variant->id,
+            'key_ar' => 'اللون',
+            'key_en' => 'Color',
+            'value_ar' => 'كحلي',
+            'value_en' => 'Navy',
+        ]);
+
+        Offer::create([
+            'property_id' => $variant->id,
+            'discount_price' => 20,
+            'start' => now()->subHour(),
+            'end' => now()->addDays(3),
+        ]);
+
+        $order = Order::create([
+            'order_number' => 'ORD-DASH-991',
+            'user_id' => $this->customer->id,
+            'user_email' => null,
+            'total_price' => 550,
+            'status' => 'pending',
+            'user_name' => 'Ahmed Customer',
+            'user_phone' => '01022222222',
+            'user_address' => '15 Nasr City',
+            'governorate_id' => $gov->id,
+        ]);
+        $order->items()->attach($variant->id, ['quantity' => 1, 'price' => 500]);
+
+        Payment::create([
+            'order_id' => $order->id,
+            'method' => 'fawry',
+            'amount' => 550,
+            'status' => 'pending',
+            'transaction_id' => null,
+            'response' => json_encode(['reference_code' => 'FAW-998877']),
+        ]);
+
+        app()->setLocale('ar');
+
+        $productView = $this->actingAs($this->admin)->get("/admin/products/{$product->id}");
+        $productView->assertOk();
+        $productView->assertSee('اللون: كحلي');
+        $productView->assertSee('-20%');
+        $productView->assertSee('bag-gallery-1.jpg', false);
+
+        $orderView = $this->actingAs($this->admin)->get("/admin/orders/{$order->id}");
+        $orderView->assertOk();
+        $orderView->assertSee('customer@example.com');
+        $orderView->assertSee('FAW-998877');
+        $orderView->assertDontSee('dashboard/assets/img/placeholder.png', false);
+
+        $paymentsPage = $this->actingAs($this->admin)->get('/admin/payments');
+        $paymentsPage->assertOk();
+        $paymentsPage->assertSee('FAW-998877');
+        $paymentsPage->assertSee('فوري');
+
+        $offersPage = $this->actingAs($this->admin)->get('/admin/offers');
+        $offersPage->assertOk();
+        $offersPage->assertSee('400.00');
+        $offersPage->assertSee('مفعل');
+
+        $this->actingAs($this->admin)->get('/admin/payment-methods')->assertOk();
     }
 }

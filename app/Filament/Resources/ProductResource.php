@@ -90,7 +90,21 @@ class ProductResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->with(['category', 'brand', 'variants.variantAttributes']);
+        return parent::getEloquentQuery()->with([
+            'category',
+            'brand',
+            'variants.variantAttributes',
+            'variants.offers',
+        ]);
+    }
+
+    public static function viewUrlFor(?Product $product): ?string
+    {
+        if (! $product || (method_exists($product, 'trashed') && $product->trashed()) || ! AdminAccess::can('view_products')) {
+            return null;
+        }
+
+        return self::getUrl('view', ['record' => $product->id]);
     }
 
     public static function form(Schema $schema): Schema
@@ -253,27 +267,96 @@ class ProductResource extends Resource
             Section::make(__('Product Information'))
                 ->columns(2)
                 ->schema([
-                    TextEntry::make('name_ar')->label(__('Name (Arabic)')),
-                    TextEntry::make('name_en')->label(__('Name (English)')),
-                    TextEntry::make('category.name')->label(__('Category')),
-                    TextEntry::make('brand.name')->label(__('Brand')),
-                    TextEntry::make('desc_ar')->label(__('Description (Arabic)')),
-                    TextEntry::make('desc_en')->label(__('Description (English)')),
+                    TextEntry::make('name_ar')
+                        ->label(__('Name (Arabic)'))
+                        ->placeholder('—'),
+                    TextEntry::make('name_en')
+                        ->label(__('Name (English)'))
+                        ->placeholder('—'),
+                    TextEntry::make('category_display')
+                        ->label(__('Category'))
+                        ->badge()
+                        ->color('info')
+                        ->state(fn (Product $record): string => $record->category?->name ?: $record->category?->name_ar ?: $record->category?->name_en ?: '—'),
+                    TextEntry::make('brand_display')
+                        ->label(__('Brand'))
+                        ->badge()
+                        ->color('gray')
+                        ->state(fn (Product $record): string => $record->brand?->name ?: $record->brand?->name_ar ?: $record->brand?->name_en ?: '—'),
+                    TextEntry::make('desc_ar')
+                        ->label(__('Description (Arabic)'))
+                        ->placeholder('—'),
+                    TextEntry::make('desc_en')
+                        ->label(__('Description (English)'))
+                        ->placeholder('—'),
                 ]),
 
             Section::make(__('Variants'))
                 ->schema([
                     RepeatableEntry::make('variants')
                         ->label('')
-                        ->columns(3)
+                        ->columns(['default' => 1, 'sm' => 2, 'lg' => 5])
                         ->schema([
                             ImageEntry::make('main_image')
                                 ->label(__('Main Image'))
                                 ->imageSize(64)
                                 ->checkFileExistence(false)
                                 ->state(fn ($record): ?string => MediaField::resolveUrl($record->main_image ?? null, 'products')),
-                            TextEntry::make('price')->label(__('Price'))->money('EGP'),
-                            TextEntry::make('stock')->label(__('Stock'))->badge(),
+
+                            TextEntry::make('variant_attributes')
+                                ->label(__('Attributes'))
+                                ->badge()
+                                ->color('info')
+                                ->state(fn ($record): string => \App\Service\ProductHelper::getAttributesString($record, app()->getLocale()) ?: __('No attributes')),
+
+                            TextEntry::make('price')
+                                ->label(__('Price'))
+                                ->money('EGP'),
+
+                            TextEntry::make('stock')
+                                ->label(__('Stock'))
+                                ->badge()
+                                ->color(fn (mixed $state): string => (int) $state <= 0 ? 'danger' : ((int) $state <= 10 ? 'warning' : 'success')),
+
+                            TextEntry::make('active_offer')
+                                ->label(__('Active Offer'))
+                                ->badge()
+                                ->color('danger')
+                                ->state(function ($record): string {
+                                    $now = now();
+                                    $offer = $record->offers
+                                        ?->first(fn ($o): bool => $o->start && $o->end && $now->between($o->start, $o->end));
+
+                                    if (! $offer) {
+                                        return '—';
+                                    }
+
+                                    $pct = (float) ($offer->discount_price ?? 0);
+                                    $after = max(0, (float) $record->price * (1 - $pct / 100));
+
+                                    return '-' . rtrim(rtrim(number_format($pct, 2), '0'), '.') . '% (' . number_format($after, 2) . ' ' . __('EGP') . ')';
+                                }),
+
+                            ImageEntry::make('gallery_images')
+                                ->label(__('Gallery Images'))
+                                ->imageSize(48)
+                                ->stacked()
+                                ->limit(5)
+                                ->limitedRemainingText()
+                                ->checkFileExistence(false)
+                                ->columnSpanFull()
+                                ->state(function ($record): array {
+                                    if (! is_array($record->images ?? null)) {
+                                        return [];
+                                    }
+
+                                    return collect($record->images)
+                                        ->map(fn ($img): ?string => is_string($img) ? MediaField::resolveUrl($img, 'products') : null)
+                                        ->filter()
+                                        ->values()
+                                        ->all();
+                                })
+                                ->visible(fn ($record): bool => is_array($record->images ?? null) && count($record->images) > 0),
                         ]),
                 ]),
         ]);
@@ -306,10 +389,12 @@ class ProductResource extends Resource
 
                 TextColumn::make('category.name')
                     ->label(__('Category'))
+                    ->state(fn (Product $record): string => $record->category?->name ?: $record->category?->name_ar ?: $record->category?->name_en ?: '—')
                     ->sortable(['category_id']),
 
                 TextColumn::make('brand.name')
                     ->label(__('Brand'))
+                    ->state(fn (Product $record): string => $record->brand?->name ?: $record->brand?->name_ar ?: $record->brand?->name_en ?: '—')
                     ->sortable(['brand_id']),
 
                 TextColumn::make('variants_count')
@@ -317,6 +402,12 @@ class ProductResource extends Resource
                     ->counts('variants')
                     ->badge()
                     ->color('primary'),
+
+                TextColumn::make('total_stock')
+                    ->label(__('Total Stock'))
+                    ->state(fn (Product $record): int => (int) $record->variants->sum('stock'))
+                    ->badge()
+                    ->color(fn (int $state): string => $state <= 0 ? 'danger' : ($state <= 10 ? 'warning' : 'success')),
 
                 TextColumn::make('price_range')
                     ->label(__('Price'))
@@ -336,12 +427,14 @@ class ProductResource extends Resource
                 SelectFilter::make('category_id')
                     ->label(__('Category'))
                     ->relationship('category', 'name_en')
+                    ->getOptionLabelFromRecordUsing(fn (Model $record): string => $record->name ?: $record->name_ar ?: $record->name_en ?: "#{$record->id}")
                     ->searchable()
                     ->preload(),
 
                 SelectFilter::make('brand_id')
                     ->label(__('Brand'))
                     ->relationship('brand', 'name_en')
+                    ->getOptionLabelFromRecordUsing(fn (Model $record): string => $record->name ?: $record->name_ar ?: $record->name_en ?: "#{$record->id}")
                     ->searchable()
                     ->preload(),
             ])

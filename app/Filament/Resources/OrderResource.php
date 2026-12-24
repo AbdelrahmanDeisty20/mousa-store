@@ -109,6 +109,15 @@ class OrderResource extends Resource
         ]);
     }
 
+    public static function viewUrlFor(?Order $order): ?string
+    {
+        if (! $order || ! AdminAccess::can('view_orders')) {
+            return null;
+        }
+
+        return self::getUrl('view', ['record' => $order->id]);
+    }
+
     public static function makeProcessAction(): Action
     {
         return Action::make('process')
@@ -301,6 +310,45 @@ class OrderResource extends Resource
                                 default => 'gray',
                             }),
 
+                        TextEntry::make('payment_reference')
+                            ->label(__('Reference Code'))
+                            ->copyable()
+                            ->extraAttributes(['dir' => 'ltr', 'style' => 'width:fit-content'])
+                            ->state(function (Order $record): ?string {
+                                $payment = $record->payment;
+                                if (! $payment) {
+                                    return null;
+                                }
+
+                                if (filled($payment->transaction_id)) {
+                                    return (string) $payment->transaction_id;
+                                }
+
+                                $payload = is_array($payment->response)
+                                    ? $payment->response
+                                    : (is_string($payment->response) ? json_decode($payment->response, true) : null);
+
+                                return is_array($payload)
+                                    ? ($payload['reference_code'] ?? $payload['reference'] ?? $payload['invoice_id'] ?? null)
+                                    : null;
+                            })
+                            ->visible(function (Order $record): bool {
+                                $payment = $record->payment;
+                                if (! $payment) {
+                                    return false;
+                                }
+
+                                if (filled($payment->transaction_id)) {
+                                    return true;
+                                }
+
+                                $payload = is_array($payment->response)
+                                    ? $payment->response
+                                    : (is_string($payment->response) ? json_decode($payment->response, true) : null);
+
+                                return is_array($payload) && filled($payload['reference_code'] ?? $payload['reference'] ?? $payload['invoice_id'] ?? null);
+                            }),
+
                         TextEntry::make('coupon_code')
                             ->label(__('Promo Code'))
                             ->badge()
@@ -356,7 +404,8 @@ class OrderResource extends Resource
                     ->schema([
                         TextEntry::make('user_name')
                             ->label(__('Customer Name'))
-                            ->weight('bold'),
+                            ->weight('bold')
+                            ->url(fn (Order $record): ?string => UserResource::editUrlFor($record->user)),
 
                         TextEntry::make('account_type')
                             ->label(__('Account Type'))
@@ -366,11 +415,13 @@ class OrderResource extends Resource
 
                         TextEntry::make('user_phone')
                             ->label(__('Phone'))
+                            ->placeholder('—')
                             ->copyable()
                             ->extraAttributes(['dir' => 'ltr', 'style' => 'width:fit-content']),
 
                         TextEntry::make('governorate.name')
                             ->label(__('Governorate'))
+                            ->placeholder('—')
                             ->badge()
                             ->color('gray'),
 
@@ -379,10 +430,12 @@ class OrderResource extends Resource
                             ->copyable()
                             ->extraAttributes(['dir' => 'ltr', 'style' => 'width:fit-content'])
                             ->columnSpanFull()
-                            ->visible(fn (Order $record): bool => filled($record->user_email)),
+                            ->state(fn (Order $record): ?string => $record->user_email ?: $record->user?->email)
+                            ->visible(fn (Order $record): bool => filled($record->user_email ?: $record->user?->email)),
 
                         TextEntry::make('user_address')
                             ->label(__('Address'))
+                            ->placeholder('—')
                             ->columnSpanFull(),
                     ]),
 
@@ -410,14 +463,24 @@ class OrderResource extends Resource
 
                 TextColumn::make('user_name')
                     ->label(__('Customer'))
-                    ->searchable(['user_name', 'user_phone']),
+                    ->description(fn (Order $record): string => $record->user_id ? __('Registered Customer') : __('Guest'))
+                    ->searchable(['user_name', 'user_phone', 'user_email']),
 
                 TextColumn::make('user_phone')
                     ->label(__('Phone'))
+                    ->placeholder('—')
                     ->searchable(),
 
                 TextColumn::make('governorate.name')
-                    ->label(__('Governorate')),
+                    ->label(__('Governorate'))
+                    ->placeholder('—'),
+
+                TextColumn::make('payment.method')
+                    ->label(__('Payment Method'))
+                    ->badge()
+                    ->color('info')
+                    ->formatStateUsing(fn (?string $state): string => $state ? __(ucwords(str_replace('_', ' ', $state))) : '—')
+                    ->placeholder('—'),
 
                 TextColumn::make('total_price')
                     ->label(__('Total Price'))

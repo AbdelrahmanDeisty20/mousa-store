@@ -140,8 +140,9 @@ class CategoryResource extends Resource
 
                 TextColumn::make('parent.name_en')
                     ->label(__('Parent Category'))
-                    ->formatStateUsing(fn (Category $record): string => $record->parent ? ($record->parent->name ?: $record->parent->name_en) : __('Main Category'))
-                    ->placeholder(__('Main Category')),
+                    ->badge()
+                    ->color(fn (Category $record): string => $record->parent ? 'info' : 'gray')
+                    ->state(fn (Category $record): string => $record->parent ? ($record->parent->name ?: $record->parent->name_ar ?: $record->parent->name_en) : __('Main Category')),
 
                 TextColumn::make('products_count')
                     ->label(__('Products'))

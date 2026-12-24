@@ -4,6 +4,7 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\OfferResource\Pages;
 use App\Filament\Support\AdminAccess;
+use App\Filament\Support\MediaField;
 use App\Models\Offer;
 use App\Models\Property;
 use App\Service\ProductHelper;
@@ -22,6 +23,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Contracts\Support\Htmlable;
@@ -80,7 +82,9 @@ class OfferResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->with(['variant.product', 'variant.variantAttributes']);
+        return parent::getEloquentQuery()->with([
+            'variant' => fn ($query) => $query->withTrashed()->with(['product', 'variantAttributes']),
+        ]);
     }
 
     public static function formatVariantLabel(Property $variant): string
@@ -164,9 +168,17 @@ class OfferResource extends Resource
         return $table
             ->defaultSort('id', 'desc')
             ->columns([
+                ImageColumn::make('variant_image')
+                    ->label(__('Image'))
+                    ->imageSize(48)
+                    ->square()
+                    ->checkFileExistence(false)
+                    ->state(fn (Offer $record): ?string => MediaField::resolveUrl($record->variant?->main_image, 'products')),
+
                 TextColumn::make('variant.product.name_ar')
                     ->label(__('Product'))
                     ->formatStateUsing(fn (Offer $record): string => $record->variant ? self::formatVariantLabel($record->variant) : '—')
+                    ->url(fn (Offer $record): ?string => ProductResource::viewUrlFor($record->variant?->product))
                     ->searchable(query: fn (Builder $query, string $search): Builder => $query->whereHas('variant.product', fn ($q) => $q->where('name_ar', 'like', "%{$search}%")->orWhere('name_en', 'like', "%{$search}%"))),
 
                 TextColumn::make('discount_price')
@@ -175,6 +187,46 @@ class OfferResource extends Resource
                     ->color('danger')
                     ->formatStateUsing(fn (mixed $state): string => '-' . rtrim(rtrim(number_format((float) $state, 2), '0'), '.') . '%')
                     ->sortable(),
+
+                TextColumn::make('after_discount')
+                    ->label(__('After Discount'))
+                    ->state(function (Offer $record): string {
+                        if (! $record->variant) {
+                            return '—';
+                        }
+
+                        $after = max(0, (float) $record->variant->price * (1 - (float) $record->discount_price / 100));
+
+                        return number_format($after, 2) . ' ' . __('EGP');
+                    })
+                    ->badge()
+                    ->color('success'),
+
+                TextColumn::make('offer_status')
+                    ->label(__('Offer Status'))
+                    ->badge()
+                    ->state(function (Offer $record): string {
+                        $now = now();
+                        if ($record->start && $now->lt($record->start)) {
+                            return __('Upcoming');
+                        }
+                        if ($record->end && $now->gt($record->end)) {
+                            return __('Expired');
+                        }
+
+                        return __('Active');
+                    })
+                    ->color(function (Offer $record): string {
+                        $now = now();
+                        if ($record->start && $now->lt($record->start)) {
+                            return 'info';
+                        }
+                        if ($record->end && $now->gt($record->end)) {
+                            return 'gray';
+                        }
+
+                        return 'success';
+                    }),
 
                 TextColumn::make('start')
                     ->label(__('Start Date'))

@@ -7,12 +7,12 @@
 
     /** @var \App\Models\Order $order */
     $order = $getRecord();
-    $order->loadMissing(['items.product.brand', 'items.variantAttributes', 'governorate', 'payment']);
+    $order->loadMissing(['user', 'items.product.brand', 'items.variantAttributes', 'governorate', 'payment']);
 
     $locale = app()->getLocale();
     $isAr = $locale === 'ar';
     $currency = __('EGP');
-    $placeholder = asset('dashboard/assets/img/placeholder.png');
+    $placeholder = "data:image/svg+xml;charset=UTF-8," . rawurlencode('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80"><rect width="80" height="80" rx="12" fill="#f1f5f9"/><path d="M26 52l9-11 7 8 6-7 8 10H26z" fill="#cbd5e1"/><circle cx="31" cy="30" r="4" fill="#cbd5e1"/></svg>');
 
     $itemsSubtotal = 0.0;
     $totalQty = 0;

@@ -71,19 +71,97 @@ class PaymentResource extends Resource
         return parent::getEloquentQuery()->with(['order']);
     }
 
+    public static function formatMethod(?string $method): string
+    {
+        return filled($method)
+            ? __(ucwords(str_replace('_', ' ', $method)))
+            : '—';
+    }
+
+    public static function extractReference(Payment $record): ?string
+    {
+        if (filled($record->transaction_id)) {
+            return (string) $record->transaction_id;
+        }
+
+        $payload = is_array($record->response)
+            ? $record->response
+            : (is_string($record->response) ? json_decode($record->response, true) : null);
+
+        if (! is_array($payload)) {
+            return null;
+        }
+
+        $ref = $payload['reference_code'] ?? $payload['reference'] ?? $payload['invoice_id'] ?? $payload['transaction_id'] ?? null;
+
+        return filled($ref) ? (string) $ref : null;
+    }
+
+    public static function formatResponse(Payment $record): ?string
+    {
+        if (blank($record->response)) {
+            return null;
+        }
+
+        if (is_array($record->response)) {
+            return json_encode($record->response, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+        }
+
+        $decoded = json_decode((string) $record->response, true);
+
+        return is_array($decoded)
+            ? json_encode($decoded, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT)
+            : (string) $record->response;
+    }
+
     public static function infolist(Schema $schema): Schema
     {
         return $schema->components([
             Section::make(__('Payment Details'))
                 ->columns(2)
                 ->schema([
-                    TextEntry::make('order.order_number')->label(__('Order Number')),
-                    TextEntry::make('method')->label(__('Payment Method'))->badge(),
-                    TextEntry::make('amount')->label(__('Amount'))->money('EGP'),
-                    TextEntry::make('status')->label(__('Status'))->badge(),
-                    TextEntry::make('transaction_id')->label(__('Transaction ID')),
-                    TextEntry::make('created_at')->label(__('Created At'))->dateTime('Y-m-d H:i'),
-                    TextEntry::make('response')->label(__('Gateway Response'))->columnSpanFull(),
+                    TextEntry::make('order.order_number')
+                        ->label(__('Order Number'))
+                        ->placeholder('—')
+                        ->weight('bold')
+                        ->url(fn (Payment $record): ?string => OrderResource::viewUrlFor($record->order)),
+
+                    TextEntry::make('method')
+                        ->label(__('Payment Method'))
+                        ->badge()
+                        ->color('info')
+                        ->formatStateUsing(fn (?string $state): string => self::formatMethod($state)),
+
+                    TextEntry::make('amount')
+                        ->label(__('Amount'))
+                        ->money('EGP'),
+
+                    TextEntry::make('status')
+                        ->label(__('Status'))
+                        ->badge()
+                        ->formatStateUsing(fn (?string $state): string => $state ? __(ucfirst($state)) : '—')
+                        ->color(fn (?string $state): string => match ($state) {
+                            'completed', 'paid' => 'success',
+                            'failed' => 'danger',
+                            default => 'warning',
+                        }),
+
+                    TextEntry::make('transaction_id')
+                        ->label(__('Transaction ID'))
+                        ->state(fn (Payment $record): ?string => self::extractReference($record))
+                        ->placeholder('—')
+                        ->copyable()
+                        ->extraAttributes(['dir' => 'ltr', 'style' => 'width:fit-content']),
+
+                    TextEntry::make('created_at')
+                        ->label(__('Created At'))
+                        ->dateTime('Y-m-d H:i'),
+
+                    TextEntry::make('response')
+                        ->label(__('Payment Gateway Response'))
+                        ->state(fn (Payment $record): ?string => self::formatResponse($record))
+                        ->placeholder('—')
+                        ->columnSpanFull(),
                 ]),
         ]);
     }
@@ -95,12 +173,17 @@ class PaymentResource extends Resource
             ->columns([
                 TextColumn::make('order.order_number')
                     ->label(__('Order Number'))
+                    ->placeholder('—')
+                    ->weight('bold')
+                    ->url(fn (Payment $record): ?string => OrderResource::viewUrlFor($record->order))
                     ->searchable()
                     ->sortable(),
 
                 TextColumn::make('method')
                     ->label(__('Payment Method'))
-                    ->badge(),
+                    ->badge()
+                    ->color('info')
+                    ->formatStateUsing(fn (?string $state): string => self::formatMethod($state)),
 
                 TextColumn::make('amount')
                     ->label(__('Amount'))
@@ -110,8 +193,9 @@ class PaymentResource extends Resource
                 TextColumn::make('status')
                     ->label(__('Status'))
                     ->badge()
-                    ->color(fn (string $state): string => match ($state) {
-                        'completed' => 'success',
+                    ->formatStateUsing(fn (?string $state): string => $state ? __(ucfirst($state)) : '—')
+                    ->color(fn (?string $state): string => match ($state) {
+                        'completed', 'paid' => 'success',
                         'failed' => 'danger',
                         default => 'warning',
                     })
@@ -119,6 +203,9 @@ class PaymentResource extends Resource
 
                 TextColumn::make('transaction_id')
                     ->label(__('Transaction ID'))
+                    ->state(fn (Payment $record): ?string => self::extractReference($record))
+                    ->placeholder('—')
+                    ->copyable()
                     ->searchable(),
 
                 TextColumn::make('created_at')
@@ -137,10 +224,12 @@ class PaymentResource extends Resource
                 SelectFilter::make('method')
                     ->label(__('Payment Method'))
                     ->options([
-                        'cash' => 'Cash',
-                        'credit_card' => 'Credit Card',
-                        'vodafone_cash' => 'Vodafone Cash',
-                        'fawry' => 'Fawry',
+                        'cash' => __('Cash'),
+                        'credit_card' => __('Credit Card'),
+                        'vodafone_cash' => __('Vodafone Cash'),
+                        'fawry' => __('Fawry'),
+                        'valu' => __('Valu'),
+                        'sympl' => __('Sympl'),
                     ]),
             ])
             ->recordActions([

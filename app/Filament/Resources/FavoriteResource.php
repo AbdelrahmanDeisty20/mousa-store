@@ -4,6 +4,7 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\FavoriteResource\Pages;
 use App\Filament\Support\AdminAccess;
+use App\Filament\Support\MediaField;
 use App\Models\Favorite;
 use BackedEnum;
 use Filament\Actions\BulkActionGroup;
@@ -12,6 +13,7 @@ use Filament\Actions\DeleteBulkAction;
 use Filament\Resources\Resource;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
+use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Contracts\Support\Htmlable;
@@ -64,7 +66,10 @@ class FavoriteResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->with(['user', 'product']);
+        return parent::getEloquentQuery()->with([
+            'user',
+            'product' => fn ($query) => $query->withTrashed()->with('variants'),
+        ]);
     }
 
     public static function table(Table $table): Table
@@ -72,13 +77,26 @@ class FavoriteResource extends Resource
         return $table
             ->defaultSort('id', 'desc')
             ->columns([
+                ImageColumn::make('product_image')
+                    ->label(__('Image'))
+                    ->imageSize(44)
+                    ->square()
+                    ->checkFileExistence(false)
+                    ->state(fn (Favorite $record): ?string => MediaField::resolveUrl(
+                        $record->product?->variants?->first()?->main_image,
+                        'products'
+                    )),
+
                 TextColumn::make('user.email')
                     ->label(__('Customer'))
-                    ->formatStateUsing(fn (Favorite $record): string => $record->user?->getFilamentName() ?? '—'),
+                    ->state(fn (Favorite $record): string => $record->user?->getFilamentName() ?? '—')
+                    ->url(fn (Favorite $record): ?string => UserResource::editUrlFor($record->user))
+                    ->searchable(['user.first_name', 'user.last_name', 'user.email']),
 
                 TextColumn::make('product.name_ar')
                     ->label(__('Product'))
-                    ->formatStateUsing(fn (Favorite $record): string => $record->product?->name ?? '—')
+                    ->state(fn (Favorite $record): string => $record->product?->name ?: $record->product?->name_ar ?: $record->product?->name_en ?: '—')
+                    ->url(fn (Favorite $record): ?string => ProductResource::viewUrlFor($record->product))
                     ->searchable(['product.name_ar', 'product.name_en']),
 
                 IconColumn::make('is_favorite')

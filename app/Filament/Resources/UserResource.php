@@ -98,6 +98,15 @@ class UserResource extends Resource
             ->when(Auth::id(), fn (Builder $query, int $authId) => $query->where('id', '!=', $authId));
     }
 
+    public static function editUrlFor(?User $user): ?string
+    {
+        if (! $user || $user->id === Auth::id() || ! self::canEdit($user)) {
+            return null;
+        }
+
+        return self::getUrl('edit', ['record' => $user->id]);
+    }
+
     public static function form(Schema $schema): Schema
     {
         return $schema->components([

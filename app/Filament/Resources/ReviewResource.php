@@ -63,7 +63,10 @@ class ReviewResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->with(['user', 'product']);
+        return parent::getEloquentQuery()->with([
+            'user',
+            'product' => fn ($query) => $query->withTrashed(),
+        ]);
     }
 
     public static function table(Table $table): Table
@@ -73,11 +76,14 @@ class ReviewResource extends Resource
             ->columns([
                 TextColumn::make('user.email')
                     ->label(__('Customer'))
-                    ->formatStateUsing(fn (Review $record): string => $record->user?->getFilamentName() ?? '—'),
+                    ->state(fn (Review $record): string => $record->user?->getFilamentName() ?? '—')
+                    ->url(fn (Review $record): ?string => UserResource::editUrlFor($record->user))
+                    ->searchable(['user.first_name', 'user.last_name', 'user.email']),
 
                 TextColumn::make('product.name_ar')
                     ->label(__('Product'))
-                    ->formatStateUsing(fn (Review $record): string => $record->product?->name ?? '—')
+                    ->state(fn (Review $record): string => $record->product?->name ?: $record->product?->name_ar ?: $record->product?->name_en ?: '—')
+                    ->url(fn (Review $record): ?string => ProductResource::viewUrlFor($record->product))
                     ->searchable(['product.name_ar', 'product.name_en']),
 
                 TextColumn::make('rate')
@@ -88,6 +94,7 @@ class ReviewResource extends Resource
 
                 TextColumn::make('comment')
                     ->label(__('Comment'))
+                    ->placeholder('—')
                     ->limit(60)
                     ->wrap(),
 

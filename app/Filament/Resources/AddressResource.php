@@ -73,24 +73,29 @@ class AddressResource extends Resource
             ->columns([
                 TextColumn::make('user.email')
                     ->label(__('Customer'))
-                    ->formatStateUsing(fn (Address $record): string => $record->user?->getFilamentName() ?? '—')
+                    ->state(fn (Address $record): string => $record->user?->getFilamentName() ?? '—')
+                    ->url(fn (Address $record): ?string => UserResource::editUrlFor($record->user))
                     ->searchable(['user.first_name', 'user.last_name', 'user.email']),
 
                 TextColumn::make('name_address')
                     ->label(__('Label'))
+                    ->placeholder('—')
                     ->searchable(),
 
                 TextColumn::make('city')
                     ->label(__('City'))
+                    ->placeholder('—')
                     ->searchable()
                     ->sortable(),
 
                 TextColumn::make('phone')
                     ->label(__('Phone'))
+                    ->placeholder('—')
                     ->searchable(),
 
                 TextColumn::make('address')
                     ->label(__('Address'))
+                    ->placeholder('—')
                     ->limit(50),
             ])
             ->recordActions([
