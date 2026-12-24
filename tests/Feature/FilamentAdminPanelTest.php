@@ -111,6 +111,7 @@ class FilamentAdminPanelTest extends TestCase
         $loginResponse->assertSee('--ms-primary-soft', false);
         $loginResponse->assertSee('Cairo', false);
         $loginResponse->assertSee('SPORTSWEAR', false);
+        $loginResponse->assertSee('https://mousa-store-sooty.vercel.app/', false);
 
         $this->actingAs($this->customer)
             ->get('/admin')
@@ -1372,6 +1373,11 @@ class FilamentAdminPanelTest extends TestCase
         $offersPage->assertOk();
         $offersPage->assertSee('400.00');
         $offersPage->assertSee('مفعل');
+
+        $dashboard = $this->actingAs($this->admin)->get('/admin');
+        $dashboard->assertOk();
+        $dashboard->assertSee('https://mousa-store-sooty.vercel.app/', false);
+        $dashboard->assertSee('زيارة الموقع');
 
         $this->actingAs($this->admin)->get('/admin/payment-methods')->assertOk();
     }

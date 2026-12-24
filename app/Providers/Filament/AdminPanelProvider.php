@@ -78,6 +78,11 @@ class AdminPanelProvider extends PanelProvider
                 TopProductsWidget::class,
             ])
             ->userMenuItems([
+                Action::make('visitWebsite')
+                    ->label(fn (): string => __('Visit Website'))
+                    ->icon(Heroicon::OutlinedArrowTopRightOnSquare)
+                    ->url(fn (): string => StorefrontBranding::storefrontUrl(), shouldOpenInNewTab: true),
+
                 Action::make('switchLanguage')
                     ->label(fn (): string => app()->getLocale() === 'ar' ? 'English' : 'العربية')
                     ->icon(Heroicon::OutlinedLanguage)
