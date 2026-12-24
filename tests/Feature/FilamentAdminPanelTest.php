@@ -1401,6 +1401,33 @@ class FilamentAdminPanelTest extends TestCase
                 'desc' => 'وصف عربي للبانر',
             ]);
 
+        $productBanner = ProductBanner::create([
+            'title_ar' => 'إعلان منتج عربي',
+            'title_en' => 'English Product Ad',
+            'desc_ar' => 'وصف إعلان المنتج',
+            'desc_en' => 'English product ad description',
+            'price' => 1499,
+            'image' => 'ad-test.jpg',
+        ]);
+
+        // Edit pages must expose hidden localization fields while Filament serves
+        $adEdit = $this->actingAs($this->admin)->get("/admin/product-banners/{$productBanner->id}/edit");
+        $adEdit->assertOk();
+        $adEdit->assertSee('English Product Ad');
+        $adEdit->assertSee('English product ad description');
+
+        $productEdit = $this->actingAs($this->admin)->get("/admin/products/{$product->id}/edit");
+        $productEdit->assertOk();
+        $productEdit->assertSee('Sports Backpack');
+
+        // Public API responses must continue keeping raw _ar/_en attributes in $hidden
+        \Filament\Facades\Filament::setServingStatus(false);
+        $apiBanner = $this->getJson('/api/v1/banners-product', ['Accept-Language' => 'ar'])
+            ->assertOk()
+            ->json('data.0');
+        $this->assertArrayNotHasKey('title_ar', $apiBanner);
+        $this->assertArrayNotHasKey('desc_ar', $apiBanner);
+
         $this->actingAs($this->admin)->get('/admin/payment-methods')->assertOk();
     }
 }
